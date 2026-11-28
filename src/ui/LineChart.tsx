@@ -12,6 +12,8 @@ export interface Series {
   color: string;
   /** Show dots only (raw readings) instead of a line. */
   dots?: boolean;
+  /** A line under each point's value in the callout (the set it came from), or null for none. */
+  notes?: (string | null)[];
 }
 
 /** What's under your finger: the date, the main series' value, and any other series (not goal lines). */
@@ -19,6 +21,7 @@ interface Selection {
   x: number;
   date: string;
   main: { label: string; value: string };
+  note?: string;
   others: { label: string; value: string; color: string }[];
 }
 
@@ -210,6 +213,7 @@ export function LineChart({ labels, series, height = 180, unit = '' }: { labels:
                 x: first.element.x,
                 date: longLabel(String(first.label)),
                 main: { label: first.dataset.label ?? '', value: withUnit(first.parsed.y as number, unit) },
+                note: series.find((x) => x.label === first.dataset.label)?.notes?.[first.dataIndex] ?? undefined,
                 others: rest.map((d) => ({ label: d.dataset.label ?? '', value: withUnit(d.parsed.y as number, unit), color: String(d.dataset.borderColor) })),
               });
             },
@@ -318,6 +322,7 @@ export function LineChart({ labels, series, height = 180, unit = '' }: { labels:
         <div ref={box} className="chart-callout">
           <div className="chart-callout-label">{sel.date}</div>
           <div className="chart-callout-value">{sel.main.value}</div>
+          {sel.note && <div className="chart-callout-other">{sel.note}</div>}
           {sel.others.map((o) => (
             <div key={o.label} className="chart-callout-other">
               <span style={{ background: o.color }} />

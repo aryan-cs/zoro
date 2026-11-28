@@ -63,7 +63,7 @@ function StatGrid({ items, color, info }: { items: [string, string | null, strin
 /** What each stat means, in plain words, for touch and hold. */
 const LIFT_INFO: Record<string, string> = {
   'Program Max': 'The max your bench workouts are planned from: every set’s weight is a share of it. It only goes up on the program’s test days, so one good set doesn’t change your plan.',
-  'Estimated Max': 'The most you could likely lift once, worked out from your strongest set in this range (185 × 5 is about 216). It changes with every set you log.',
+  'Estimated Max': 'The most you could likely lift once, worked out from your strongest set in this range (185 × 5 is about 216). It changes with every set you log. On a day with paused or close-grip bench but no regular bench, bench’s comes from those: they run about 6% lighter, so 135 × 8 paused counts as about 182.',
   Change: 'How much your estimated max has gone up or down over the last 30 days.',
   Goal: 'The weight you’re working toward for this lift. Tap it to change it.',
 };
@@ -205,13 +205,23 @@ function Lifts() {
     () =>
       points.length
         ? [
-            { label: 'Estimated max', data: byDay(days, points, (b) => roundTo(b.e1rm, 1)), color: FITNESS.exercise },
+            {
+              label: 'Estimated max',
+              data: byDay(days, points, (b) => roundTo(b.e1rm, 1)),
+              color: FITNESS.exercise,
+              // The set behind each day's point; a variation's says which (it stands in for bench).
+              notes: days.map((d) => {
+                const b = points.find((x) => x.date === d);
+                return b ? `${b.from ? `${EXERCISES[b.from].name}: ` : ''}${fmtLb(b.weight)} lb × ${b.reps}` : null;
+              }),
+            },
             ...(goal ? [{ label: 'Goal', data: days.map(() => goal), color: 'rgba(255,255,255,0.3)' }] : []),
           ]
         : [],
     [points, days, goal],
   );
-  const logged = LIFTS.filter((id) => best[id]?.length);
+  // Best Sets lists sets of the lift itself, not the variations standing in for it.
+  const logged = LIFTS.filter((id) => best[id]?.some((b) => !b.from));
   const top = points.length ? Math.max(...points.map((b) => b.e1rm)) : null;
   // Change over the last 30 days: latest against the last session at least 30 days before it
   // (or the first session, if you've been logging this lift for less than a month).
@@ -335,7 +345,7 @@ function Lifts() {
       {logged.length > 0 && (
         <Section title="Best Sets">
           {logged.map((id) => {
-            const top = best[id].reduce((a, b) => (b.e1rm > a.e1rm ? b : a));
+            const top = best[id].filter((b) => !b.from).reduce((a, b) => (b.e1rm > a.e1rm ? b : a));
             return <Row key={id} title={EXERCISES[id].name} right={`${fmtLb(top.weight)} × ${top.reps}`} />;
           })}
         </Section>
