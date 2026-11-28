@@ -39,7 +39,7 @@ const REFILL_KEY = 'zoro.health.refill';
  * shortcut (scripts/make-health-shortcut.py), add the new build and share a fresh link. The shared
  * copy asks for the backup key when added; no key is in it.
  */
-const ICLOUD_URL = 'https://www.icloud.com/shortcuts/5c449d9db6d849ee8f19b68e1935c678';
+const ICLOUD_URL = 'https://www.icloud.com/shortcuts/14e188d764a14e33a924d44a6a2aa734';
 
 /** Add Connect Zoro to Health to Shortcuts, for the automation to run. */
 export function addHealthAutomation() {
