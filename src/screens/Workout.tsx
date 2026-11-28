@@ -448,6 +448,10 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
       return null;
     }
   });
+  // The set ticked last, with the rest that was on as you ticked it: unticking it (a tick by
+  // mistake) puts that rest back if it isn't over, once the set is out of the log.
+  const lastTick = useRef<{ key: string; rest: { after: string; endsAt: number; startedAt?: number } | null } | null>(null);
+  const putBack = useRef<{ key: string; rest: { after: string; endsAt: number; startedAt?: number } } | null>(null);
   const setRest = (r: { after: string; endsAt: number; startedAt?: number } | null) => {
     // A rest started or skipped here is the one that counts: don't bring back a skipped one from
     // the last set's time (that's only for rests from before this screen opened).
@@ -566,6 +570,11 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     const nxt = steps.slice(k + 1).find((x) => x.kind === 'set') as SetStepT | undefined;
     if (nxt) st.next = `${nxt.ex.exerciseId}:${nxt.i}`;
   });
+  if (putBack.current && !byKey.get(putBack.current.key)) {
+    const r = putBack.current.rest;
+    putBack.current = null;
+    if (r.endsAt > Date.now()) queueMicrotask(() => setRest(r));
+  }
   // A rest that's over because you've already done the set after it.
   if (rest) {
     const st = steps.find((x) => x.kind === 'rest' && x.after === rest.after) as RestStepT | undefined;
@@ -766,9 +775,20 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
               onLog={(weight, reps) => {
                 if (clock?.key === key) setClock(null);
                 void logSet({ sessionId, date: session.date, exerciseId: ex.exerciseId, setIndex: i, weight, reps, targetWeight: t.weight, targetReps: t.reps }, db);
-                if (step.restAfter && !byKey.get(key)) setRest({ after: key, startedAt: Date.now(), endsAt: Date.now() + step.restAfter * 1000 });
+                if (!byKey.get(key)) {
+                  lastTick.current = { key, rest };
+                  if (step.restAfter) setRest({ after: key, startedAt: Date.now(), endsAt: Date.now() + step.restAfter * 1000 });
+                }
               }}
-              onUnlog={() => void unlogSet(sessionId, ex.exerciseId, i, db)}
+              onUnlog={() => {
+                void unlogSet(sessionId, ex.exerciseId, i, db);
+                // Unticked: the rest it started goes and you're back on this set, with the rest you
+                // were in when you ticked it carrying on if it isn't over yet.
+                if (rest?.after === key) setRest(null);
+                const tick = lastTick.current?.key === key ? lastTick.current : null;
+                lastTick.current = null;
+                if (tick?.rest && tick.rest.after !== key) putBack.current = { key, rest: tick.rest };
+              }}
             />
           );
         })}
