@@ -2698,14 +2698,19 @@ button.water-oz:active {
   display: flex;
   align-items: baseline;
   justify-content: flex-end; /* bottom right, under the tick */
-  gap: 10px;
+  /* Always one line: a long one steps down in size as a whole (--fit, set in Workout.tsx). */
+  white-space: nowrap;
+  gap: calc(10px * var(--fit, 1));
+}
+.step-presc > * {
+  flex-shrink: 0;
 }
 .step-num {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
+  gap: calc(4px * var(--fit, 1));
   font-family: ui-rounded, -apple-system, system-ui, sans-serif;
-  font-size: 44px;
+  font-size: calc(44px * var(--fit, 1));
   font-weight: 700;
   line-height: 35px;
   color: var(--ios-label);
@@ -2716,18 +2721,18 @@ button.water-oz:active {
   opacity: 0.5;
 }
 .step-num small {
-  font-size: 18px;
+  font-size: calc(18px * var(--fit, 1));
   font-weight: 600;
   color: #8d8d93;
 }
 .step-times {
   font-family: ui-rounded, -apple-system, system-ui, sans-serif;
-  font-size: 28px;
+  font-size: calc(28px * var(--fit, 1));
   font-weight: 600;
   color: #8d8d93;
 }
 .step-pick {
-  font-size: 22px;
+  font-size: calc(22px * var(--fit, 1));
   font-weight: 600;
   color: var(--ios-tint);
 }
@@ -2961,7 +2966,7 @@ button.water-oz:active {
   gap: 4px;
 }
 .step-dur.is-more {
-  margin-left: 8px;
+  margin-left: calc(8px * var(--fit, 1));
 }
 
 /* A card's number on its title line (Steps), right-aligned in SF Rounded like Health's values. */

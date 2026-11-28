@@ -142,8 +142,36 @@ function SetStep(props: {
   const weight = props.logged?.weight ?? edit.w ?? props.target.weight ?? props.fallbackWeight;
   const reps = props.logged?.reps ?? edit.r ?? props.target.reps;
   const repUnit = def.timed ? 'sec' : repsEach(def) ? 'each' : 'reps';
+  const prescRef = useRef<HTMLDivElement>(null);
   // Two minutes or more is entered and shown in minutes.
   const inMinutes = !!def.timed && reps >= 120;
+
+  // Always one line: when "135 LB EACH × 12 REPS EACH" is wider than the card, the whole line
+  // steps down in size together (--fit), instead of a label wrapping under its number.
+  useLayoutEffect(() => {
+    const row = prescRef.current;
+    if (!row) return;
+    const fit = () => {
+      row.style.removeProperty('--fit');
+      const width = () => {
+        const kids = [...row.children] as HTMLElement[];
+        const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+        return kids.reduce((s, k) => s + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1);
+      };
+      const room = row.clientWidth;
+      let need = width();
+      let scale = 1;
+      while (need > room + 0.5 && scale > 0.5) {
+        scale = Math.max(0.5, Math.min(scale - 0.02, (scale * room) / need));
+        row.style.setProperty('--fit', String(scale));
+        need = width();
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(row);
+    return () => watch.disconnect();
+  }, [weight, reps, repUnit, running, def.id]);
 
   const log = (w: number | undefined, r: number) => props.onLog(noLoad ? 0 : (w ?? 0), r);
   finishClock.current = () => log(weight, reps);
@@ -246,7 +274,7 @@ function SetStep(props: {
           {done && <Sym name="checkmark" size={13} />}
         </button>}
       </div>
-      <div className="step-presc">
+      <div className="step-presc" ref={prescRef}>
         {!noLoad && (
           <>
             <button type="button" className="step-num" onClick={() => !props.readOnly && setPrompt('w')} aria-label="Change weight">
