@@ -173,7 +173,9 @@ export function LineChart({ labels, series, height = 180, unit = '' }: { labels:
           pointRadius: s.dots ? 2.5 : !REFERENCE.test(s.label) && s.data.filter((v) => v !== null && v !== undefined).length === 1 ? 3.5 : 0,
           // The picked point is drawn over the chart (see the glide below), not by Chart.js.
           pointHoverRadius: 0,
-          tension: 0.3,
+          // A goal that changes by day (water on lifting days) steps between levels, rather than curving.
+          tension: REFERENCE.test(s.label) ? 0 : 0.3,
+          stepped: REFERENCE.test(s.label) ? ('middle' as const) : false,
           spanGaps: true,
           showLine: !s.dots,
         })),

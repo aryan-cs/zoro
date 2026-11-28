@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { saveSettings } from '../core/db';
 import { estimateEnergy, weightTrend } from '../core/calc';
 import { dailyIntake, metricsOf, today } from '../core/store';
-import { ageOn, defaultRate, recommend, type Profile, type Targets } from '../core/targets';
+import { ageOn, autoTargetPatch, defaultRate, recommend, type Profile, type Targets } from '../core/targets';
 import type { Settings } from '../core/types';
 import { db, useSettings } from './kit';
 
@@ -77,15 +77,8 @@ export function useAutoTargets() {
   const { rec } = useRecommendation();
   useEffect(() => {
     if (!rec || settings.autoTargets === false) return;
-    const next: Partial<Settings> = {
-      kcalTarget: rec.kcal,
-      proteinTarget: rec.protein,
-      fatTarget: rec.fat,
-      fiberTarget: rec.fiber,
-      waterTargetOz: rec.waterOz,
-      waterTrainingOz: rec.waterTrainingOz,
-      sleepTargetMin: rec.sleepMin,
-    };
+    // A target you set yourself (on any screen) stays; the rest keep following the profile.
+    const next: Partial<Settings> = autoTargetPatch(rec, settings.manualTargets);
     const changed = (Object.keys(next) as (keyof Settings)[]).some((k) => settings[k] !== next[k]);
     if (changed) void saveSettings({ ...next, autoTargets: true });
   }, [rec, settings]);

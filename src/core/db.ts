@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { DEFAULT_SETTINGS } from './settings';
-import type { ActivityEntry, BodyMetric, FoodEntry, FoodItem, LiftEntry, SavedMeal, SetLog, Settings, SleepEntry, WaterEntry, WorkoutSession } from './types';
+import type { ActivityEntry, BodyMetric, FoodEntry, FoodItem, LiftEntry, SavedMeal, SetLog, Settings, SleepEntry, TargetKey, WaterEntry, WorkoutSession } from './types';
 
 export class ZoroDB extends Dexie {
   settings!: EntityTable<Settings, 'key'>;
@@ -58,6 +58,16 @@ export async function saveSettings(patch: Partial<Settings>, db = getDB()): Prom
   const next = { ...(await getSettings(db)), ...patch, key: 'settings' as const };
   await db.settings.put(next);
   return next;
+}
+
+/**
+ * A daily target you set yourself: it stays as you set it, and the other targets keep following
+ * your profile (Settings › Use Recommended hands it back).
+ */
+export async function saveTarget(patch: Partial<Pick<Settings, TargetKey>>, db = getDB()): Promise<Settings> {
+  const had = (await getSettings(db)).manualTargets ?? [];
+  const keys = Object.keys(patch) as TargetKey[];
+  return saveSettings({ ...patch, manualTargets: [...new Set([...had, ...keys])] }, db);
 }
 
 /** Ask the browser not to evict our data. Home Screen apps on iOS usually grant this. */

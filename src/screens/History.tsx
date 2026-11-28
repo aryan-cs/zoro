@@ -3,12 +3,12 @@ import { Dialog, DialogButton, Page } from 'konsta/react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { addDays, averageSleep, carbTarget, chartDays, e1rm, estimateEnergy, formatMinutes, roundTo, sevenDayAverage, sumEntries, weeklyRate, weightTrend } from '../core/calc';
-import { saveSettings } from '../core/db';
+import { saveSettings, saveTarget } from '../core/db';
 import { EXERCISES, TEMPLATES } from '../core/program';
 import { benchState } from '../core/progression';
 import { dailyIntake, dailySteps, dailyWater, deleteLiftEntry, liftEntries, loadHistory, metricsOf, saveLiftEntry, saveMetric, today, waterGoalOn } from '../core/store';
 import { bestSetsByDay } from '../core/lifts';
-import type { LiftEntry, Settings } from '../core/types';
+import type { LiftEntry } from '../core/types';
 import { hrMin } from '../core/say';
 import { clockLabel, insightNote, nightStats, scoreNote, sleepAfter, sleepDebt, sleepRoutine, sleepScore, stageTargets, trendNote } from '../core/sleepStats';
 import { Hypnogram, STAGE_COLORS } from '../ui/Hypnogram';
@@ -673,7 +673,7 @@ function Food() {
           : id === 'fat'
             ? settings.fatTarget
             : id === 'water'
-              ? settings.waterTargetOz
+              ? waterGoalOn(today(), settings)
               : settings.fiberTarget;
   const todayValue = days.at(-1)?.value ?? null;
   // The 7 days before today, counting only days you logged.
@@ -685,18 +685,22 @@ function Food() {
       days.some((d) => d.value !== null)
         ? [
             { label: n.label, data: days.map((d) => (d.value === null ? null : Math.round(d.value))), color: n.color },
-            ...(target ? [{ label: 'Target', data: days.map(() => target), color: 'rgba(255,255,255,0.3)' }] : []),
+            // Water's goal is higher on a lifting day, so its line steps up on those days.
+            ...(target ? [{ label: 'Target', data: days.map((d) => (id === 'water' ? waterGoalOn(d.date, settings) : target)), color: 'rgba(255,255,255,0.3)' }] : []),
           ]
         : [],
-    [days, n, target],
+    [days, n, target, id, settings],
   );
   const UNIT = n.unit.toUpperCase();
   const editable = id !== 'carbs';
   const save = async (v: number) => {
     const r = Math.round(v);
-    const patch: Partial<Settings> =
-      id === 'kcal' ? { kcalTarget: r } : id === 'protein' ? { proteinTarget: r } : id === 'fat' ? { fatTarget: r } : id === 'water' ? { waterTargetOz: r } : { fiberTarget: r };
-    await saveSettings(patch);
+    // Water: the goal shown is today's, so a lifting day's extra stays on top of the everyday goal.
+    const extra = waterGoalOn(today(), settings) - settings.waterTargetOz;
+    // Kept as you set it; the other targets keep following your profile.
+    await saveTarget(
+      id === 'kcal' ? { kcalTarget: r } : id === 'protein' ? { proteinTarget: r } : id === 'fat' ? { fatTarget: r } : id === 'water' ? { waterTargetOz: Math.max(8, r - extra) } : { fiberTarget: r },
+    );
     setEditing(false);
     toast(`Target set to ${fmt(r)} ${n.unit}`);
   };
@@ -1004,7 +1008,7 @@ function Sleep() {
         onCancel={() => setEditingGoal(false)}
         onSave={async (n) => {
           const min = Math.round((n * 60) / 5) * 5;
-          await saveSettings({ sleepTargetMin: min });
+          await saveTarget({ sleepTargetMin: min });
           setEditingGoal(false);
           toast(`Goal set to ${formatMinutes(min)}`);
         }}

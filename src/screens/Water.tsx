@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { addWater, removeWater, today, waterFor, waterGoalOn } from '../core/store';
 import type { WaterEntry } from '../core/types';
 import { BigRing, db, fmt, RING_GRADIENT, Header, NumberPrompt, RollingNumber, useSettings } from '../ui/kit';
-import { saveSettings } from '../core/db';
+import { saveSettings, saveTarget } from '../core/db';
 
 const DEFAULT_PRESETS = [8, 16, 24, 32];
 const HOLD_MS = 450;
@@ -139,7 +139,7 @@ export function WaterScreen() {
         onCancel={() => setGoal(false)}
         onSave={(n) => {
           // Today's goal as typed; a lifting day's extra stays on top of the everyday goal.
-          void saveSettings({ waterTargetOz: Math.max(8, Math.round(n) - extra), autoTargets: false });
+          void saveTarget({ waterTargetOz: Math.max(8, Math.round(n) - extra) });
           setGoal(false);
         }}
       />

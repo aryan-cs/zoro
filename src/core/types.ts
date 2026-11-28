@@ -280,8 +280,10 @@ export interface Settings {
   goalValues?: Partial<Record<'waist' | 'arm' | 'forearm' | 'bodyfat', number>>;
   /** Boxes pinned to the top or hidden, per page (History's sections). */
   boxes?: Record<string, { pinned: string[]; hidden: string[] }>;
-  /** Targets follow the profile's recommendation until you set one yourself (then false). */
+  /** Targets follow the profile's recommendation (false: you set them all yourself). */
   autoTargets?: boolean;
+  /** Targets you set yourself, which stay as you set them while the rest follow your profile. */
+  manualTargets?: TargetKey[];
   dumbbellMax: number;
   barWeight: number;
   plates: number[];
@@ -289,3 +291,6 @@ export interface Settings {
   /** Per-exercise starting weights the user entered. */
   startWeights: Record<string, number>;
 }
+
+/** The daily targets worked out from your profile (Settings › Daily Targets). */
+export type TargetKey = 'kcalTarget' | 'proteinTarget' | 'fatTarget' | 'fiberTarget' | 'waterTargetOz' | 'waterTrainingOz' | 'sleepTargetMin';

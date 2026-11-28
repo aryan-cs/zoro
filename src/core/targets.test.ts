@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageOn, bmr, bodyFatFromWaist, defaultRate, recommend, timeInBedFor, weeksToGoal } from './targets';
+import { ageOn, autoTargetPatch, bmr, bodyFatFromWaist, defaultRate, recommend, timeInBedFor, weeksToGoal } from './targets';
 
 describe('targets', () => {
   it('uses Mifflin–St Jeor for resting energy', () => {
@@ -74,5 +74,15 @@ describe('targets', () => {
     expect(ageOn('2000-12-01', '2026-11-25')).toBe(25);
     expect(weeksToGoal(190, 180, -1)).toBe(10);
     expect(weeksToGoal(190, 200, -1)).toBeNull();
+  });
+});
+
+describe('targets you set yourself', () => {
+  const rec = { bmr: 2200, tdee: 3400, kcal: 3000, protein: 184, fat: 83, carbs: 400, fiber: 38, waterOz: 90, waterTrainingOz: 20, sleepMin: 480 };
+  it('leaves them out of what the automatic targets save, and keeps the rest following', () => {
+    const patch = autoTargetPatch(rec, ['waterTargetOz']);
+    expect(patch).not.toHaveProperty('waterTargetOz');
+    expect(patch).toMatchObject({ kcalTarget: 3000, proteinTarget: 184, waterTrainingOz: 20, sleepTargetMin: 480 });
+    expect(Object.keys(autoTargetPatch(rec))).toHaveLength(7);
   });
 });

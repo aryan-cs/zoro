@@ -1,4 +1,4 @@
-import type { Phase } from './types';
+import type { Phase, Settings, TargetKey } from './types';
 
 /**
  * Daily targets from a profile, the way a coach would set them. Pure functions, so Settings can
@@ -179,6 +179,24 @@ export function recommend(p: Profile, measuredTdee?: number | null): Targets {
     waterTrainingOz: drinks.training,
     sleepMin: sleepFor(p.age),
   };
+}
+
+/**
+ * What the automatic targets save from a recommendation: every target except the ones you set
+ * yourself, which stay as you set them.
+ */
+export function autoTargetPatch(rec: Targets, manual: TargetKey[] = []): Partial<Pick<Settings, TargetKey>> {
+  const all: Record<TargetKey, number> = {
+    kcalTarget: rec.kcal,
+    proteinTarget: rec.protein,
+    fatTarget: rec.fat,
+    fiberTarget: rec.fiber,
+    waterTargetOz: rec.waterOz,
+    waterTrainingOz: rec.waterTrainingOz,
+    sleepTargetMin: rec.sleepMin,
+  };
+  const skip = new Set(manual);
+  return Object.fromEntries(Object.entries(all).filter(([k]) => !skip.has(k as TargetKey)));
 }
 
 /** Whole years from a birth date to `today`. */

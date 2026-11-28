@@ -4,14 +4,14 @@ import { disableRestPush, enableRestPush, restPushError, restPushOn, restPushSup
 import { playRestSound, restSoundOn, setRestSound } from '../ui/restSound';
 import { useEffect, useRef, useState } from 'react';
 import { carbTarget, nextMonday } from '../core/calc';
-import { saveSettings } from '../core/db';
+import { saveSettings, saveTarget } from '../core/db';
 import { exportAll, importAll, metricsOf, saveMetric, today } from '../core/store';
 import { GOAL_METRICS, goalMetric, goalOf, progressTo, setGoal, type GoalMetric } from '../core/goals';
-import { amount, hrMin, num, rough, sentences, span } from '../core/say';
+import { amount, hrMin, list, num, rough, sentences, span } from '../core/say';
 import { ACTIVITY, defaultRate, timeInBedFor, weeksToGoal, type Activity } from '../core/targets';
 import { useLatestWeight, useRecommendation } from '../ui/autoTargets';
 import { Sym } from '../ui/Sym';
-import type { Phase, Settings } from '../core/types';
+import type { Phase, Settings, TargetKey } from '../core/types';
 import { Btn, db, Field, fmt, Header, Menu, NumberPrompt, Row, Section, Seg, SheetPage, timeAgo, useSettings, useToast } from '../ui/kit';
 import { useNav } from '../ui/nav';
 import { useHealthSyncedAt } from '../ui/healthSync';
@@ -20,7 +20,17 @@ import { checkKey } from '../core/gemini';
 import { setAiKey, useAiKey } from '../ui/aiKey';
 
 type NumKey = 'benchMax' | 'benchGoal' | 'dumbbellMax' | 'kcalTarget' | 'proteinTarget' | 'fatTarget' | 'targetRate' | 'waterTargetOz';
-type TargetKey = 'kcalTarget' | 'proteinTarget' | 'fatTarget' | 'fiberTarget' | 'waterTargetOz' | 'waterTrainingOz' | 'sleepTargetMin';
+
+/** How each target is named in a sentence (Settings' footer). */
+const TARGET_NAMES: Record<TargetKey, string> = {
+  kcalTarget: 'calories',
+  proteinTarget: 'protein',
+  fatTarget: 'fat',
+  fiberTarget: 'fiber',
+  waterTargetOz: 'water',
+  waterTrainingOz: 'lifting-day water',
+  sleepTargetMin: 'sleep',
+};
 
 /** 70 → 5′10″ */
 const feetInches = (inches: number) => `${Math.floor(inches / 12)}′${fmt(inches % 12, inches % 1 ? 1 : 0)}″`;
@@ -40,7 +50,7 @@ function TargetSetting({ label, k, settings, scale = 1 }: { label: string; k: Ta
       onBlur={() => {
         const n = parseFloat(v);
         if (!Number.isFinite(n) || shown(settings[k]) === v) return setV(shown(settings[k]));
-        void saveSettings({ [k]: Math.round(n * scale), autoTargets: false } as Partial<Settings>);
+        void saveTarget({ [k]: Math.round(n * scale) });
       }}
     />
   );
@@ -408,7 +418,7 @@ export function SettingsScreen() {
     ? 'Fill in your profile above and these will be set for you.'
     : settings.autoTargets === false
       ? `You set these yourself. For your profile, we’d suggest ${num(rec!.kcal, 0)} kcal with ${amount(rec!.protein, 'g')} of protein.`
-      : `${burnMeasured ? 'Your last four weeks of food and weigh-ins show you burn' : 'You burn'} about ${num(Math.round(rec!.tdee / 10) * 10, 0)} kcal a day, so these are set to help you ${plan}. Sleeping ${hrMin(settings.sleepTargetMin)} takes about ${hrMin(timeInBedFor(settings.sleepTargetMin))} in bed. Change any of them to set your own.`;
+      : `${burnMeasured ? 'Your last four weeks of food and weigh-ins show you burn' : 'You burn'} about ${num(Math.round(rec!.tdee / 10) * 10, 0)} kcal a day, so these are set to help you ${plan}. Sleeping ${hrMin(settings.sleepTargetMin)} takes about ${hrMin(timeInBedFor(settings.sleepTargetMin))} in bed. ${settings.manualTargets?.length ? `You set your own ${list(settings.manualTargets.map((k) => TARGET_NAMES[k]))}; the rest follow your profile.` : 'Change any of them to set your own; the rest keep following your profile.'}`;
 
   return (
     <Page className="tab-safe">
@@ -491,7 +501,7 @@ export function SettingsScreen() {
         <TargetSetting label="Water (oz)" k="waterTargetOz" settings={settings} />
         <TargetSetting label="Lifting Days, Extra (oz)" k="waterTrainingOz" settings={settings} />
         <TargetSetting label="Sleep (hr)" k="sleepTargetMin" settings={settings} scale={60} />
-        {settings.autoTargets === false && rec && <Row accent title="Use Recommended" onClick={() => void saveSettings({ autoTargets: true })} />}
+        {(settings.autoTargets === false || !!settings.manualTargets?.length) && rec && <Row accent title="Use Recommended" onClick={() => void saveSettings({ autoTargets: true, manualTargets: [] })} />}
       </Section>
 
       {/* The lifting program. */}

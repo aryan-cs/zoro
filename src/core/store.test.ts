@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ZoroDB, saveSettings, setDB } from './db';
+import { ZoroDB, getSettings, saveSettings, saveTarget, setDB } from './db';
 import {
   addActivity,
   buildPlan,
@@ -181,5 +181,17 @@ describe('daily steps for the History chart', () => {
     expect(days[0].steps).toBe(6000);
     expect(days[1].steps).toBeGreaterThan(8000);
     expect(days[2].steps).toBe(160);
+  });
+});
+
+describe('setting one target yourself', () => {
+  it('marks only that one as yours, without switching the automatic targets off', async () => {
+    await saveTarget({ waterTargetOz: 100 }, db);
+    await saveTarget({ sleepTargetMin: 450 }, db);
+    await saveTarget({ waterTargetOz: 96 }, db);
+    const s = await getSettings(db);
+    expect(s.waterTargetOz).toBe(96);
+    expect(s.manualTargets).toEqual(['waterTargetOz', 'sleepTargetMin']);
+    expect(s.autoTargets).not.toBe(false);
   });
 });
