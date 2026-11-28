@@ -19,6 +19,7 @@ import type { ExerciseDef, ExercisePlan, SetLog, SetTarget } from './types';
  *   have, bodyweight), the reps change instead: up to a rep under what you just did, or down to it.
  * - Left as planned: warm-ups, singles and max attempts (worked up to on purpose), timed holds and
  *   walks, and easy weeks (meant to stay light whatever you could do).
+ * The set just shows its new numbers; `why` is kept for anything that wants to say what changed.
  */
 
 /** A set's target after adapting, with what it was and why it changed (shown under the set). */

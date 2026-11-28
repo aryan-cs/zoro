@@ -280,8 +280,6 @@ function SetStep(props: {
           )}
         </button>
       </div>
-      {/* Changed by the set before it: what it was and why. */}
-      {!done && props.target.why && <p className="step-adapt">{props.target.why}</p>}
       <SetEdit
         opened={prompt === 'both'}
         title={def.name}
