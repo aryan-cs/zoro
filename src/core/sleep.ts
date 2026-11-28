@@ -140,14 +140,16 @@ export interface DaySteps {
 /**
  * Steps from the shortcut's sample lists (start dates, counts, sources), added up per day. Health
  * keeps the iPhone's and the Watch's samples separately and they overlap, so each day counts the
- * source with the most steps rather than adding them together (close to what Health shows).
+ * source with the most steps rather than adding them together (close to what Health shows). The
+ * shortcut now sends Health's own daily totals (no source), one per day: a day with 0 is kept, as
+ * Health's word that there were none (it replaces anything counted for that day before).
  */
 export function stepsFromSamples(starts: string[], counts: string[], sources: string[]): DaySteps[] {
   const byDay = new Map<ISODate, Map<string, number>>();
   starts.forEach((start, i) => {
     const d = new Date(start);
     const n = parseFloat((counts[i] ?? '').replace(/,/g, ''));
-    if (Number.isNaN(d.getTime()) || !Number.isFinite(n) || n <= 0) return;
+    if (Number.isNaN(d.getTime()) || !Number.isFinite(n) || n < 0) return;
     const day = toISODate(d);
     const src = sources[i]?.trim() || 'Health';
     const m = byDay.get(day) ?? new Map<string, number>();

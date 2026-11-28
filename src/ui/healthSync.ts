@@ -16,7 +16,9 @@ import { syncConfig, whenChecked } from './sync';
 
 const FOLDER = 'health';
 const LAST_KEY = 'zoro.health.last'; // the newest file brought in
-const STAMP = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.txt$/;
+// <yyyyMMdd-HHmmss>.txt, or <yyyyMMdd-HHmmss>-<n>.txt from the shortcut that sends in parts
+// (0: sleep, 1…: each 99 days of steps).
+const STAMP = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?\.txt$/;
 const KEEP_DAYS = 7;
 
 function read(key: string): string | null {

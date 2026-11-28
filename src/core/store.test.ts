@@ -195,3 +195,14 @@ describe('setting one target yourself', () => {
     expect(s.autoTargets).not.toBe(false);
   });
 });
+
+describe('Apple Health step totals', () => {
+  it('replace what a day had, and a day Health counts as 0 loses its old number', async () => {
+    await saveMetric('steps', 20, '2026-11-26', db);
+    await saveMetric('steps', 29, '2026-11-27', db);
+    const text = ['ZORO-HEALTH1', '', '---', '', '---', '', '---', '2026-11-26T00:00:00-05:00', '2026-11-27T00:00:00-05:00', '---', '950', '0', '---', ''].join('\n');
+    await saveHealthImport(text, db);
+    const days = await dailySteps(db);
+    expect(days).toEqual([{ date: '2026-11-26', steps: 950 }]);
+  });
+});

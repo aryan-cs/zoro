@@ -1,22 +1,41 @@
 """Build and sign the "Connect Zoro to Health" shortcut: the last two days' sleep and each day's step
-total for the last 30 days from Apple Health, sent to Zoro on their own.
+total from Apple Health, sent to Zoro on their own.
 
 Run on a Mac: python3 scripts/make-health-shortcut.py
-Writes public/ZoroHealth.shortcut (signed so anyone can add it). Nothing personal is in it: adding
-it asks for the backup key and repo (Import Questions), which stay on that iPhone.
+Writes public/Connect Zoro to Health.shortcut (signed so anyone can add it; the file's name is the
+name it's added under). Nothing personal is in it: adding it asks for the backup key and repo
+(Import Questions), which stay on that iPhone.
 
-Once a day (the first run after 5 AM; a note in the Shortcuts folder, Zoro Health.txt, remembers
-the day), the shortcut finds Sleep samples from the last two days and the day-by-day Steps totals
-for the last 30 days (Health's own totals, "Group by Day": the same numbers the Health app shows,
-with the iPhone's and a watch's steps not counted twice), builds one block of text:
+Two ways it runs:
+- The automation (when an app you open every morning opens: Apple Health can't be read while the
+  iPhone is locked), with no input: once a day (the first run after 5 AM; a note in the Shortcuts
+  folder, Zoro Health 2.txt, remembers the day), the last 99 days of steps (today included).
+- From Zoro's Apple Health screen, with a number of days as its input (Bring In): straight away,
+  that many days of steps (src/screens/HealthSetup.tsx).
+
+Steps are Health's own daily totals ("Group by Day": the same numbers the Health app shows, with
+the iPhone's and a watch's steps not counted twice), 0 for a day without any. iOS lets one action
+share at most 100 Health items (Settings › Apps › Shortcuts › Advanced › Allow Sharing Large
+Amounts of Data lifts it; checked in the iOS 27 Simulator: 100 went, 101 didn't), so sleep goes in
+a send of its own and steps in sends of 99 days each, up to 8 (about 2 years).
+
+Each send is one block of text saved to the backup repo as health/<yyyyMMdd-HHmmss>-<n>.txt
+through GitHub's API (n: 0 for sleep, 1… for each 99 days of steps):
     ZORO-HEALTH1
     <sleep start dates> --- <sleep end dates> --- <sleep values (Asleep Core, Awake, ...)>
     --- <step start dates (each day)> --- <step totals> --- <step sources (blank for totals)>
-(each list one item per line, each "---" on its own line), and saves it to the backup repo as
-health/<yyyyMMdd-HHmmss>.txt through GitHub's API. A Shortcuts automation runs it (when an app you
-open every morning opens: Apple Health can't be read while the iPhone is locked; later opens that
-day stop at the first check), and Zoro brings the files in when it opens (src/ui/healthSync.ts, parseHealthImport in src/core/sleep.ts).
+(each list one item per line, each "---" on its own line; the part a send doesn't carry is
+empty). Zoro brings the files in when it opens (src/ui/healthSync.ts, parseHealthImport in
+src/core/sleep.ts).
+
+Filter operators, as Shortcuts stores them: 1001 is "is in the last", 1002 is "is today" (Apple's
+Morning Report gallery shortcut; checked in the Simulator, where 1000 is "is in the next").
+
+Testing (the Simulator has no iCloud Drive and no key): ZORO_SHORTCUT_OUT=<path> writes there
+instead, ZORO_SHORTCUT_API=<url> sends to that instead of https://api.github.com/repos/, and
+ZORO_SHORTCUT_NO_MARK=1 leaves out the once-a-day note.
 """
+import os
 import plistlib
 import subprocess
 import sys
@@ -24,78 +43,38 @@ import tempfile
 import uuid
 from pathlib import Path
 
-FIND = str(uuid.uuid4()).upper()
-STEPS = str(uuid.uuid4()).upper()
-TEXT = str(uuid.uuid4()).upper()
-KEY = str(uuid.uuid4()).upper()
-REPO = str(uuid.uuid4()).upper()
-B64 = str(uuid.uuid4()).upper()
-PUT = str(uuid.uuid4()).upper()
-ADJ = str(uuid.uuid4()).upper()
-DAY = str(uuid.uuid4()).upper()
-FILE = str(uuid.uuid4()).upper()
-LAST = str(uuid.uuid4()).upper()
-SKIP = str(uuid.uuid4()).upper()
-
-
-def samples(prop: str, iso: bool, uid: str = FIND) -> dict:
-    agg = [{'Type': 'WFPropertyVariableAggrandizement', 'PropertyName': prop}]
-    if iso:
-        agg.append({'Type': 'WFDateFormatVariableAggrandizement', 'WFDateFormatStyle': 'ISO 8601', 'WFISO8601IncludeTime': True})
-    return {'Type': 'ActionOutput', 'OutputUUID': uid, 'OutputName': 'Health Samples', 'Aggrandizements': agg}
-
-
-# Filter operators, as Shortcuts stores them: 1001 is "is in the last", 1002 is "is today" (Apple's
-# Morning Report gallery shortcut; checked in the iOS 27 Simulator, where 1000 is "is in the next").
-IN_THE_LAST = 1001
-
-
-def find(uid: str, kind: str, days: int, group: str | None = None) -> dict:
-    """Find Health Samples of a type from the last `days` days, oldest first; `group` ("Day") sums
-    them per day as Health does (each day's total, a day without any as 0)."""
-    extra = {'WFHKSampleFilteringGroupBy': group} if group else {}
-    return {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.filter.health.quantity',
-        'WFWorkflowActionParameters': {
-            'UUID': uid,
-            'WFContentItemFilter': {
-                'Value': {
-                    'WFActionParameterFilterPrefix': 1,
-                    'WFContentPredicateBoundedDate': False,
-                    'WFActionParameterFilterTemplates': [
-                        # iOS 27 saves the type as a substitutable string (a plain one shows as "Choose").
-                        {'Bounded': True, 'Operator': 4, 'Property': 'Type', 'Removable': False, 'Values': {'Enumeration': {'Value': kind, 'WFSerializationType': 'WFStringSubstitutableState'}}},
-                        {'Bounded': True, 'Operator': IN_THE_LAST, 'Property': 'Start Date', 'Removable': True, 'Values': {'Number': days, 'Unit': 16}},
-                    ],
-                },
-                'WFSerializationType': 'WFContentPredicateTableTemplate',
-            },
-            'WFContentItemSortProperty': 'Start Date',
-            'WFContentItemSortOrder': 'Oldest First',
-            **extra,
-        },
-    }
-
-
+API = os.environ.get('ZORO_SHORTCUT_API', 'https://api.github.com/repos/')
+NO_MARK = os.environ.get('ZORO_SHORTCUT_NO_MARK') == '1'
 OBJ = '￼'
-SEP = '\n---\n'
-parts = ['ZORO-HEALTH1\n', OBJ, SEP, OBJ, SEP, OBJ, SEP, OBJ, SEP, OBJ, SEP, OBJ]
-text = ''.join(parts)
-attachments = {}
-pos = 0
-values = [
-    samples('Start Date', True), samples('End Date', True), samples('Value', False),
-    samples('Start Date', True, STEPS), samples('Value', False, STEPS), samples('Source', False, STEPS),
-]
-vi = 0
-for p in parts:
-    if p == OBJ:
-        attachments[f'{{{pos}, 1}}'] = values[vi]
-        vi += 1
-    pos += len(p.encode('utf-16-le')) // 2
 
-def output(uid: str, name: str) -> dict:
-    return {'Type': 'ActionOutput', 'OutputUUID': uid, 'OutputName': name}
+IN_THE_LAST = 1001
+IS = 4
+GREATER = 2  # If: "is greater than" (numbers)
+HAS_ANY = 100  # If: "has any value"
+
+CHUNK = 99  # days of steps per send: under iOS's 100 Health items per action
+DAILY = CHUNK - 1  # days back a morning run sends: 98, so 99 with today, in one send
+SENDS = 8  # sends of steps at most: 8 × 99 days, about 2 years
+MARK_FILE = 'Zoro Health 2.txt'  # in the Shortcuts folder: the day the automation last ran
+
+
+def uid() -> str:
+    return str(uuid.uuid4()).upper()
+
+
+def output(u: str, name: str, aggs: list | None = None) -> dict:
+    o = {'Type': 'ActionOutput', 'OutputUUID': u, 'OutputName': name}
+    if aggs:
+        o['Aggrandizements'] = aggs
+    return o
+
+
+def var(name: str) -> dict:
+    return {'Type': 'Variable', 'VariableName': name}
+
+
+def attach(a: dict) -> dict:
+    return {'Value': a, 'WFSerializationType': 'WFTextTokenAttachment'}
 
 
 def tokens(*parts) -> dict:
@@ -110,130 +89,164 @@ def tokens(*parts) -> dict:
     return {'Value': {'string': string, 'attachmentsByRange': attachments}, 'WFSerializationType': 'WFTextTokenString'}
 
 
+def prop(a: dict, name: str, iso: bool = False) -> dict:
+    """A property of each item (Start Date, Value...), dates written out in ISO 8601."""
+    aggs = [{'Type': 'WFPropertyVariableAggrandizement', 'PropertyName': name}]
+    if iso:
+        aggs.append({'Type': 'WFDateFormatVariableAggrandizement', 'WFDateFormatStyle': 'ISO 8601', 'WFISO8601IncludeTime': True})
+    return {**a, 'Aggrandizements': a.get('Aggrandizements', []) + aggs}
+
+
+def fmt(a: dict, pattern: str) -> dict:
+    """A date variable written out with a custom pattern."""
+    return {**a, 'Aggrandizements': a.get('Aggrandizements', []) + [{'Type': 'WFDateFormatVariableAggrandizement', 'WFDateFormatStyle': 'Custom', 'WFDateFormat': pattern}]}
+
+
 def dictionary(items: dict) -> dict:
     """A dictionary of text values (a request's headers or its JSON body)."""
     return {
-        'Value': {
-            'WFDictionaryFieldValueItems': [
-                {'WFItemType': 0, 'WFKey': tokens(k), 'WFValue': v if isinstance(v, dict) and 'WFSerializationType' in v else tokens(v)}
-                for k, v in items.items()
-            ]
-        },
+        'Value': {'WFDictionaryFieldValueItems': [{'WFItemType': 0, 'WFKey': tokens(k), 'WFValue': v if isinstance(v, dict) and 'WFSerializationType' in v else tokens(v)} for k, v in items.items()]},
         'WFSerializationType': 'WFDictionaryFieldValue',
     }
 
 
-def text_action(uid: str, value: str) -> dict:
-    return {'WFWorkflowActionIdentifier': 'is.workflow.actions.gettext', 'WFWorkflowActionParameters': {'UUID': uid, 'WFTextActionText': value}}
+def act(ident: str, **params) -> dict:
+    return {'WFWorkflowActionIdentifier': f'is.workflow.actions.{ident}', 'WFWorkflowActionParameters': params}
 
 
-def fmt(attachment: dict, pattern: str) -> dict:
-    """A date variable written out with a custom pattern."""
-    return {**attachment, 'Aggrandizements': attachment.get('Aggrandizements', []) + [{'Type': 'WFDateFormatVariableAggrandizement', 'WFDateFormatStyle': 'Custom', 'WFDateFormat': pattern}]}
+def if_start(group: str, value: dict, condition: int, **against) -> dict:
+    return act('conditional', GroupingIdentifier=group, WFControlFlowMode=0, WFCondition=condition, WFInput={'Type': 'Variable', 'Variable': attach(value)}, **against)
 
 
-def variable(attachment: dict) -> dict:
-    """An If's input."""
-    return {'Type': 'Variable', 'Variable': {'Value': attachment, 'WFSerializationType': 'WFTextTokenAttachment'}}
-
-
-def if_start(group: str, value: dict, condition: int, against: dict) -> dict:
-    return {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.conditional',
-        'WFWorkflowActionParameters': {'GroupingIdentifier': group, 'WFControlFlowMode': 0, 'WFCondition': condition, 'WFInput': variable(value), 'WFConditionalActionString': against},
-    }
+def otherwise(group: str) -> dict:
+    return act('conditional', GroupingIdentifier=group, WFControlFlowMode=1)
 
 
 def if_end(group: str) -> dict:
-    return {'WFWorkflowActionIdentifier': 'is.workflow.actions.conditional', 'WFWorkflowActionParameters': {'GroupingIdentifier': group, 'WFControlFlowMode': 2}}
+    return act('conditional', GroupingIdentifier=group, WFControlFlowMode=2)
 
 
-IS = 4
-MARK_FILE = 'Zoro Health 2.txt'  # in the Shortcuts folder: the day it last ran (a new name, so this version runs at once)
-now = {'Type': 'CurrentDate'}
+def set_var(name: str, value: dict) -> dict:
+    return act('setvariable', WFVariableName=name, WFInput=attach(value))
 
-actions = [
-    # 0, 1: filled in when the shortcut is added (Import Questions below).
-    text_action(KEY, ''),
-    text_action(REPO, 'aryan-cs/zoro-data'),
-    # Once a day. A "day" starts at 5 AM, so checking Messages at 1 AM doesn't use it up.
-    {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.adjustdate',
-        'WFWorkflowActionParameters': {
-            'UUID': ADJ,
-            'WFAdjustOperation': 'Subtract',
-            'WFDuration': {'Value': {'Unit': 'hr', 'Magnitude': '5'}, 'WFSerializationType': 'WFQuantityFieldValue'},
-            'WFDate': tokens(now),
-        },
-    },
-    {'WFWorkflowActionIdentifier': 'is.workflow.actions.gettext', 'WFWorkflowActionParameters': {'UUID': DAY, 'WFTextActionText': tokens(fmt(output(ADJ, 'Adjusted Date'), 'yyyy-MM-dd'))}},
-    {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.documentpicker.open',
-        'WFWorkflowActionParameters': {'UUID': FILE, 'WFGetFilePath': MARK_FILE, 'WFFileErrorIfNotFound': False, 'WFShowFilePicker': False},
-    },
-    {'WFWorkflowActionIdentifier': 'is.workflow.actions.detect.text', 'WFWorkflowActionParameters': {'UUID': LAST, 'WFInput': {'Value': output(FILE, 'File'), 'WFSerializationType': 'WFTextTokenAttachment'}}},
-    # Already brought in last night today: stop before reading anything.
-    if_start(SKIP, output(LAST, 'Text'), IS, tokens(output(DAY, 'Text'))),
-    {'WFWorkflowActionIdentifier': 'is.workflow.actions.exit', 'WFWorkflowActionParameters': {}},
-    if_end(SKIP),
-    # Two days of sleep, so a night a missed day didn't send still comes in. Steps: each day's
-    # total for the last 30 days, so History's month fills in and any day missed (or counted early,
-    # as the morning's run does for today) comes in right the next time. Not more: iOS won't let
-    # one action share 100 Health items without Settings › Apps › Shortcuts › Advanced › Allow
-    # Sharing Large Amounts of Data (checked in the iOS 27 Simulator: 42 went, 101 didn't).
-    find(FIND, 'Sleep', 2),
-    find(STEPS, 'Steps', 30, group='Day'),
-    {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.gettext',
-        'WFWorkflowActionParameters': {
-            'UUID': TEXT,
-            'WFTextActionText': {
-                'Value': {'string': text, 'attachmentsByRange': attachments},
-                'WFSerializationType': 'WFTextTokenString',
+
+def number(u: str, n: int) -> dict:
+    return act('number', UUID=u, WFNumberActionNumber=n)
+
+
+def find(u: str, kind: str, days: int | dict, group: str | None = None, limit: int | None = None) -> dict:
+    """Find Health Samples of a type from the last `days` days (a number, or a variable), oldest
+    first; `group` ("Day") sums them per day as Health does; `limit` keeps the oldest that many."""
+    extra: dict = {'WFHKSampleFilteringGroupBy': group} if group else {}
+    if limit:
+        extra.update(WFContentItemLimitEnabled=True, WFContentItemLimitNumber=limit)
+    n = days if isinstance(days, int) else attach(days)
+    return act(
+        'filter.health.quantity',
+        UUID=u,
+        WFContentItemFilter={
+            'Value': {
+                'WFActionParameterFilterPrefix': 1,
+                'WFContentPredicateBoundedDate': False,
+                'WFActionParameterFilterTemplates': [
+                    # iOS 27 saves the type as a substitutable string (a plain one shows as "Choose").
+                    {'Bounded': True, 'Operator': IS, 'Property': 'Type', 'Removable': False, 'Values': {'Enumeration': {'Value': kind, 'WFSerializationType': 'WFStringSubstitutableState'}}},
+                    {'Bounded': True, 'Operator': IN_THE_LAST, 'Property': 'Start Date', 'Removable': True, 'Values': {'Number': n, 'Unit': 16}},
+                ],
             },
+            'WFSerializationType': 'WFContentPredicateTableTemplate',
         },
-    },
-    {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.base64encode',
-        'WFWorkflowActionParameters': {
-            'UUID': B64,
-            'WFEncodeMode': 'Encode',
-            'WFBase64LineBreakMode': 'None',
-            'WFInput': {'Value': output(TEXT, 'Text'), 'WFSerializationType': 'WFTextTokenAttachment'},
-        },
-    },
-    {
-        # PUT /repos/<repo>/contents/health/<now>.txt — a new file each run, so no sha is needed.
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.downloadurl',
-        'WFWorkflowActionParameters': {
-            'UUID': PUT,
-            'WFURL': tokens('https://api.github.com/repos/', output(REPO, 'Text'), '/contents/health/', fmt(now, 'yyyyMMdd-HHmmss'), '.txt'),
-            'WFHTTPMethod': 'PUT',
-            'ShowHeaders': True,
-            'WFHTTPHeaders': dictionary({
-                'Authorization': tokens('Bearer ', output(KEY, 'Text')),
-                'Accept': 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2022-11-28',
-            }),
-            'WFHTTPBodyType': 'JSON',
-            'WFJSONValues': dictionary({
-                'message': 'Apple Health from iPhone',
-                'content': tokens(output(B64, 'Base64 Encoded')),
-            }),
-        },
-    },
-    # Done for the day: later runs stop at the first check. (Without an Apple Watch nothing writes
-    # sleep to Apple Health, so it doesn't wait for last night; two days per run covers a late sync.)
-    {
-        'WFWorkflowActionIdentifier': 'is.workflow.actions.documentpicker.save',
-        'WFWorkflowActionParameters': {
-            'WFInput': {'Value': output(DAY, 'Text'), 'WFSerializationType': 'WFTextTokenAttachment'},
-            'WFAskWhereToSave': False,
-            'WFFileDestinationPath': MARK_FILE,
-            'WFSaveFileOverwrite': True,
-        },
-    },
+        WFContentItemSortProperty='Start Date',
+        WFContentItemSortOrder='Oldest First',
+        **extra,
+    )
+
+
+KEY, REPO, NUM, DAILY_N, ADJ, DAY, FILE, LAST = (uid() for _ in range(8))
+now = {'Type': 'CurrentDate'}
+stamp = fmt(now, 'yyyyMMdd-HHmmss')
+
+
+def send(text: dict, n: int) -> list[dict]:
+    """The text, base64'd, saved as health/<now>-<n>.txt (a new file each time, so no sha)."""
+    t, b = uid(), uid()
+    return [
+        act('gettext', UUID=t, WFTextActionText=text),
+        act('base64encode', UUID=b, WFEncodeMode='Encode', WFBase64LineBreakMode='None', WFInput=attach(output(t, 'Text'))),
+        act(
+            'downloadurl',
+            WFURL=tokens(API, output(REPO, 'Text'), '/contents/health/', stamp, f'-{n}.txt'),
+            WFHTTPMethod='PUT',
+            ShowHeaders=True,
+            WFHTTPHeaders=dictionary({'Authorization': tokens('Bearer ', output(KEY, 'Text')), 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}),
+            WFHTTPBodyType='JSON',
+            WFJSONValues=dictionary({'message': 'Apple Health from iPhone', 'content': tokens(output(b, 'Base64 Encoded'))}),
+        ),
+    ]
+
+
+def steps_text(u: str) -> dict:
+    s = output(u, 'Health Samples')
+    return tokens('ZORO-HEALTH1\n\n---\n\n---\n\n---\n', prop(s, 'Start Date', True), '\n---\n', prop(s, 'Value'), '\n---\n', prop(s, 'Source'))
+
+
+ASK, GATE, W1 = uid(), uid(), uid()
+actions: list[dict] = [
+    # 0, 1: filled in when the shortcut is added (Import Questions below).
+    act('gettext', UUID=KEY, WFTextActionText=''),
+    act('gettext', UUID=REPO, WFTextActionText='aryan-cs/zoro-data'),
+    # A number of days as the input (from Zoro's Bring In): that many, straight away.
+    act('detect.number', UUID=NUM, WFInput=attach({'Type': 'ExtensionInput'})),
+    if_start(ASK, output(NUM, 'Number'), HAS_ANY),
+    set_var('Days', output(NUM, 'Number')),
+    otherwise(ASK),
 ]
+if not NO_MARK:
+    actions += [
+        # The automation: once a day. A "day" starts at 5 AM, so checking Messages at 1 AM doesn't use it up.
+        act('adjustdate', UUID=ADJ, WFAdjustOperation='Subtract', WFDuration={'Value': {'Unit': 'hr', 'Magnitude': '5'}, 'WFSerializationType': 'WFQuantityFieldValue'}, WFDate=tokens(now)),
+        act('gettext', UUID=DAY, WFTextActionText=tokens(fmt(output(ADJ, 'Adjusted Date'), 'yyyy-MM-dd'))),
+        act('documentpicker.open', UUID=FILE, WFGetFilePath=MARK_FILE, WFFileErrorIfNotFound=False, WFShowFilePicker=False),
+        act('detect.text', UUID=LAST, WFInput=attach(output(FILE, 'File'))),
+        if_start(GATE, output(LAST, 'Text'), IS, WFConditionalActionString=tokens(output(DAY, 'Text'))),
+        act('exit'),
+        if_end(GATE),
+    ]
+actions += [
+    number(DAILY_N, DAILY),
+    set_var('Days', output(DAILY_N, 'Number')),
+    if_end(ASK),
+]
+
+# Sleep: the last two days, so a night a missed day didn't send still comes in. A send of its own.
+SLEEP = uid()
+sleep = output(SLEEP, 'Health Samples')
+actions.append(find(SLEEP, 'Sleep', 2))
+actions += send(tokens('ZORO-HEALTH1\n', prop(sleep, 'Start Date', True), '\n---\n', prop(sleep, 'End Date', True), '\n---\n', prop(sleep, 'Value'), '\n---\n\n---\n\n---\n'), 0)
+
+# Steps, first send: the last Days days up to 98 (today makes 99).
+CAP, FIRST = uid(), uid()
+actions += [
+    if_start(CAP, var('Days'), GREATER, WFNumberValue=CHUNK - 1),
+    number(W1, CHUNK - 1),
+    set_var('Window', output(W1, 'Number')),
+    otherwise(CAP),
+    set_var('Window', var('Days')),
+    if_end(CAP),
+    find(FIRST, 'Steps', var('Window'), group='Day'),
+]
+actions += send(steps_text(FIRST), 1)
+
+# Each further 99 days asked for: the oldest 99 of the last 99·n − 1 days, the days before the send before it.
+for n in range(2, SENDS + 1):
+    g, u = uid(), uid()
+    actions += [if_start(g, var('Days'), GREATER, WFNumberValue=CHUNK * (n - 1) - 1), find(u, 'Steps', CHUNK * n - 1, group='Day', limit=CHUNK)]
+    actions += send(steps_text(u), n)
+    actions.append(if_end(g))
+
+if not NO_MARK:
+    # Done for the day: later runs of the automation stop at the first check.
+    actions.append(act('documentpicker.save', WFInput=attach(output(DAY, 'Text')), WFAskWhereToSave=False, WFFileDestinationPath=MARK_FILE, WFSaveFileOverwrite=True))
 
 shortcut = {
     'WFWorkflowActions': actions,
@@ -245,16 +258,17 @@ shortcut = {
         {'ActionIndex': 0, 'Category': 'Parameter', 'DefaultValue': '', 'ParameterKey': 'WFTextActionText', 'Text': 'Paste the key you use for Zoro’s Cloud Backup (github_pat_…).'},
         {'ActionIndex': 1, 'Category': 'Parameter', 'DefaultValue': 'aryan-cs/zoro-data', 'ParameterKey': 'WFTextActionText', 'Text': 'Your backup repo, as in Zoro’s Settings.'},
     ],
-    'WFWorkflowInputContentItemClasses': [],
+    # Takes a number of days (text or a number) from Zoro's Bring In.
+    'WFWorkflowInputContentItemClasses': ['WFStringContentItem', 'WFNumberContentItem'],
     'WFWorkflowOutputContentItemClasses': [],
     'WFWorkflowTypes': [],
-    'WFWorkflowHasShortcutInputVariables': False,
+    'WFWorkflowHasShortcutInputVariables': True,
     'WFQuickActionSurfaces': [],
 }
 
-out = Path(__file__).resolve().parent.parent / 'public' / 'ZoroHealth.shortcut'
+out = Path(os.environ.get('ZORO_SHORTCUT_OUT') or Path(__file__).resolve().parent.parent / 'public' / 'Connect Zoro to Health.shortcut')
 with tempfile.TemporaryDirectory() as tmp:
-    unsigned = Path(tmp) / 'Zoro Health.shortcut'
+    unsigned = Path(tmp) / 'Connect Zoro to Health.shortcut'
     unsigned.write_bytes(plistlib.dumps(shortcut, fmt=plistlib.FMT_BINARY))
     res = subprocess.run(['shortcuts', 'sign', '--mode', 'anyone', '--input', str(unsigned), '--output', str(out)], capture_output=True, text=True)
     if res.returncode != 0 or not out.exists():

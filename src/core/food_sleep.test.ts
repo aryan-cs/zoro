@@ -1,3 +1,5 @@
+// @ts-ignore: Node's fs, for reading the test fixtures (no Node types in this project)
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { barcodeVariants, parseFdcFood, parseOffProduct } from './food';
 import { parseHealthImport, parseSleepImport, sleepFromTimes, stepsFromSamples } from './sleep';
@@ -221,12 +223,31 @@ describe('Apple Health daily step totals (Connect Zoro to Health, Group by Day)'
   // What the shortcut sent in the iOS 27 Simulator: one entry of sleep, then each of the last 30
   // days' step totals (0 for a day without any) with no source, as Group by Day gives them.
   const sent = "ZORO-HEALTH1\n2026-11-28T15:01:00-05:00\n---\n2026-11-28T15:01:00-05:00\n---\nIn Bed\n---\n2026-10-29T00:00:00-04:00\n2026-10-30T00:00:00-04:00\n2026-10-31T00:00:00-04:00\n2026-11-01T00:00:00-04:00\n2026-11-02T00:00:00-05:00\n2026-11-03T00:00:00-05:00\n2026-11-04T00:00:00-05:00\n2026-11-05T00:00:00-05:00\n2026-11-06T00:00:00-05:00\n2026-11-07T00:00:00-05:00\n2026-11-08T00:00:00-05:00\n2026-11-09T00:00:00-05:00\n2026-11-10T14:55:00-05:00\n2026-11-11T00:00:00-05:00\n2026-11-12T00:00:00-05:00\n2026-11-13T00:00:00-05:00\n2026-11-14T00:00:00-05:00\n2026-11-15T00:00:00-05:00\n2026-11-16T00:00:00-05:00\n2026-11-17T00:00:00-05:00\n2026-11-18T00:00:00-05:00\n2026-11-19T00:00:00-05:00\n2026-11-20T00:00:00-05:00\n2026-11-21T00:00:00-05:00\n2026-11-22T00:00:00-05:00\n2026-11-23T00:00:00-05:00\n2026-11-24T00:00:00-05:00\n2026-11-25T14:55:00-05:00\n2026-11-26T00:00:00-05:00\n2026-11-27T00:00:00-05:00\n2026-11-28T14:55:00-05:00\n---\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n4000\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n2500\n0\n0\n1000\n---\n";
-  it('reads each day with steps, and skips the empty ones', () => {
+  it('reads each day, an empty one as 0 (Health counted none)', () => {
     const { steps } = parseHealthImport(sent);
-    expect(steps).toEqual([
+    expect(steps).toHaveLength(31);
+    expect(steps.filter((d) => d.steps > 0)).toEqual([
       { date: '2026-11-10', steps: 4000 },
       { date: '2026-11-25', steps: 2500 },
       { date: '2026-11-28', steps: 1000 },
     ]);
+    expect(steps.find((d) => d.date === '2026-11-26')).toEqual({ date: '2026-11-26', steps: 0 });
+  });
+
+  it('reads a 200-day Bring In: sleep on its own, then three back-to-back 99-day parts', () => {
+    // Sent by the shortcut in the iOS 27 Simulator with 200 as its input (fixtures/health-200d-*.txt).
+    const texts = [0, 1, 2, 3].map((n) => readFileSync(new URL(`./fixtures/health-200d-${n}.txt`, import.meta.url), 'utf8') as string);
+    const parts = texts.map((t) => parseHealthImport(t));
+    // The Simulator's one sleep entry (In Bed, no length) comes alone, with no steps.
+    expect(texts[0].split('\n---\n')[2]).toBe('In Bed');
+    expect(parts[0].steps).toEqual([]);
+    for (const p of parts.slice(1)) {
+      expect(p.nights).toEqual([]);
+      expect(p.steps).toHaveLength(99);
+    }
+    const days = parts.flatMap((p) => p.steps.map((d) => d.date)).sort();
+    expect(new Set(days).size).toBe(297); // no day twice
+    expect(days[0]).toBe('2026-02-05');
+    expect(days.at(-1)).toBe('2026-11-28');
   });
 });

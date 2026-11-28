@@ -408,11 +408,15 @@ export async function saveSleep(entry: SleepEntry, db: ZoroDB = getDB()): Promis
 
 /**
  * Save what the Apple Health automation sends: the nights in it (two days' worth) and each day's
- * steps. A night you logged yourself stays as you set it. Returns what it found.
+ * steps (Health's total, which replaces what was there; a day Health counts as 0 has none). A night
+ * you logged yourself stays as you set it. Returns what it found.
  */
 export async function saveHealthImport(text: string, db: ZoroDB = getDB()): Promise<{ sleep: SleepEntry | null; nights: SleepEntry[]; steps: DaySteps[] }> {
   const found = parseHealthImport(text);
-  for (const d of found.steps) await saveMetric('steps', d.steps, d.date, db);
+  for (const d of found.steps) {
+    if (d.steps > 0) await saveMetric('steps', d.steps, d.date, db);
+    else await db.metrics.where('[type+date]').equals(['steps', d.date]).delete();
+  }
   for (const night of found.nights) {
     const existing = await db.sleep.where('date').equals(night.date).first();
     if (existing?.source !== 'manual') await saveSleep(night, db);

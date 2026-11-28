@@ -1,19 +1,37 @@
 import { Page } from 'konsta/react';
-import { Cell, Header, Row, Section } from '../ui/kit';
-import { useHealthSyncedAt } from '../ui/healthSync';
+import { useEffect, useRef, useState } from 'react';
+import { Cell, Header, Menu, Row, Section, useToast } from '../ui/kit';
+import { pullHealth, useHealthSyncedAt } from '../ui/healthSync';
+import { Sym } from '../ui/Sym';
 import { useNav } from '../ui/nav';
 import { useSync } from '../ui/sync';
 
 /**
  * Apple Health, on its own: a Shortcuts automation runs Connect Zoro to Health (scripts/make-health-shortcut.py)
  * when an app you open every morning opens. Once a day it sends the last two days' sleep and each
- * day's step total for the last 30 days (Health's own totals) through the backup repo for Zoro to
+ * day's step total for the last 99 days (Health's own totals) through the backup repo for Zoro to
  * bring in (src/ui/healthSync.ts); later runs that day stop at once. iOS doesn't let an app add an
- * automation, so this walks you through making it once.
+ * automation, so this walks you through making it once. Bring In runs it now for as far back as
+ * you choose (it takes the number of days as its input).
  */
 
 /** Runs Connect Zoro to Health now (the first run is when iOS asks to read Apple Health). */
 export const RUN_URL = 'shortcuts://run-shortcut?name=Connect%20Zoro%20to%20Health';
+/** Runs it for the last `days` days of steps, straight away (not just once a day). */
+export const refillUrl = (days: number) => `${RUN_URL}&input=text&text=${days}`;
+
+/**
+ * How far back Bring In can go. Apple Health lets a shortcut share 100 items at a time, so the
+ * shortcut sends steps 99 days at a time, up to 8 sends (scripts/make-health-shortcut.py).
+ */
+export const REFILL: [number, string][] = [
+  [30, 'Last 30 Days'],
+  [90, 'Last 3 Months'],
+  [182, 'Last 6 Months'],
+  [365, 'Last Year'],
+  [730, 'Last 2 Years'],
+];
+const REFILL_KEY = 'zoro.health.refill';
 
 /**
  * Connect Zoro to Health, shared from Shortcuts as an iCloud link (made on the Mac with Share ›
@@ -43,8 +61,30 @@ export function whenWas(t: number): string {
 
 export function HealthSetupScreen() {
   const nav = useNav();
+  const toast = useToast();
   const connected = useSync().state !== 'off';
   const syncedAt = useHealthSyncedAt();
+  const [days, setDays] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem(REFILL_KEY));
+      return REFILL.some(([d]) => d === n) ? n : 90;
+    } catch {
+      return 90;
+    }
+  });
+  const [menu, setMenu] = useState<DOMRect | null>(null);
+  // Back from Shortcuts after Bring In: bring the files in now, not on the usual 10-second wait.
+  const waiting = useRef(false);
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible' || !waiting.current) return;
+      waiting.current = false;
+      void pullHealth(true).then((n) => n && toast('Brought in from Apple Health'));
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [toast]);
+  const label = REFILL.find(([d]) => d === days)?.[1] ?? `${days} Days`;
   return (
     <Page className="tab-safe">
       <Header title="Apple Health" onBack={nav.pop} />
@@ -57,6 +97,44 @@ export function HealthSetupScreen() {
       >
         <Row title="Last Brought In" right={syncedAt ? whenWas(syncedAt) : 'Not Yet'} />
       </Section>
+      <Section
+        title="Bring In Now"
+        footer="Your steps for as far back as you choose, as Apple Health counts them, and the last two nights’ sleep. Apple Health lets a shortcut send 100 days at a time, so longer spans come in parts; your iPhone may ask you to allow each one. Every morning the automation brings in the last 99 days on its own."
+      >
+        <Row
+          title="Steps From"
+          right={
+            <button type="button" className="row-menu" onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}>
+              {label}
+              <Sym name="chevron.up.chevron.down" size={12} />
+            </button>
+          }
+        />
+        <Row
+          accent
+          title="Bring In"
+          onClick={() => {
+            waiting.current = true;
+            window.location.href = refillUrl(days);
+          }}
+        />
+      </Section>
+      <Menu
+        anchor={menu}
+        onClose={() => setMenu(null)}
+        items={REFILL.map(([d, name]) => ({
+          label: name,
+          icon: d === days ? <Sym name="checkmark" size={15} /> : undefined,
+          onClick: () => {
+            setDays(d);
+            try {
+              localStorage.setItem(REFILL_KEY, String(d));
+            } catch {
+              /* remembered until the app closes */
+            }
+          },
+        }))}
+      />
       <Section keep title="1. Add the Shortcut" footer="Adds Connect Zoro to Health, the steps the automation runs. It asks once for your Cloud Backup key.">
         <Row accent title="Add to Shortcuts" onClick={addHealthAutomation} />
       </Section>
