@@ -119,7 +119,7 @@ export function planDouble(
   if (!last) {
     const start = settings.startWeights[rx.exerciseId] ?? rx.startWeight ?? (def.addedLoad || noLoad ? 0 : null);
     if (start === null) notes.push(`First time: pick a weight you could do about ${rx.repMax + 2} times.`);
-    return { sets: make(start, [rx.repMin]).map((t) => ({ ...t, firstTime: true as const })), notes };
+    return { sets: make(start, [rx.repMin]), notes };
   }
 
   const lastWeight = workingWeight(last.sets);

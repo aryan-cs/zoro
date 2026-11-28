@@ -19,16 +19,19 @@ const log = (exerciseId: string, setIndex: number, weight: number, reps: number,
 const four = (w: number, r: number, repMax?: number): SetTarget[] => Array.from({ length: 4 }, () => ({ weight: w, reps: r, repMax }));
 
 describe('the workout adapting to your last set', () => {
-  it('raises the weight after a set well past its reps, by at most 10%', () => {
-    // Told 130 × 8, did 130 × 14: the rest go to 140 (the 143 that works out to, rounded down to a plate).
+  it('raises the weight as far as an easy set says, not by a fixed step', () => {
+    // Told 130 × 8, did 130 × 14: what that says you'd do for 8 on a slightly tired next set, 146.
     const ex = plan('bench', four(130, 8));
     const out = adaptExercise(ex, [log('bench', 0, 130, 14, ex.sets[0])]);
-    expect(out.slice(1).map((t) => [t.weight, t.reps])).toEqual([[140, 8], [140, 8], [140, 8]]);
+    expect(out.slice(1).map((t) => [t.weight, t.reps])).toEqual([[145, 8], [145, 8], [145, 8]]);
     expect(out[1].why).toBe('Up from 130 lb: last set was 130 lb × 14.');
     // Said once, under the next set.
     expect(out[2].why).toBeUndefined();
     expect(out[2].was).toEqual({ weight: 130, reps: 8 });
     expect(out[0].weight).toBe(130);
+    // Way too light: told 35 × 10, did 35 × 20. The rest go to 45, not 40.
+    const light = plan('pushdown', four(35, 10, 15));
+    expect(adaptExercise(light, [log('pushdown', 0, 35, 20, light.sets[0])])[1].weight).toBe(45);
   });
 
   it('leaves the plan alone for a rep either way', () => {
@@ -37,28 +40,35 @@ describe('the workout adapting to your last set', () => {
     expect(adaptExercise(ex, [log('bench', 0, 130, 7, ex.sets[0])])[1]).toEqual({ weight: 130, reps: 8 });
   });
 
-  it('lowers the weight after a set two or more reps short', () => {
+  it('lowers the weight after a set two or more reps short, as far as the set says', () => {
     const ex = plan('bench', four(130, 8));
     const out = adaptExercise(ex, [log('bench', 0, 130, 5, ex.sets[0])]);
-    expect(out[1]).toMatchObject({ weight: 120, reps: 8, why: 'Down from 130 lb: last set was 130 lb × 5.' });
+    expect(out[1]).toMatchObject({ weight: 115, reps: 8, why: 'Down from 130 lb: last set was 130 lb × 5.' });
   });
 
   it('keeps an earlier change when the next set goes to plan', () => {
     const ex = plan('bench', four(130, 8));
     const first = adaptExercise(ex, [log('bench', 0, 130, 14, ex.sets[0])]);
-    const out = adaptExercise(ex, [log('bench', 0, 130, 14, ex.sets[0]), log('bench', 1, 140, 8, first[1])]);
-    expect(out.slice(2).map((t) => t.weight)).toEqual([140, 140]);
+    const out = adaptExercise(ex, [log('bench', 0, 130, 14, ex.sets[0]), log('bench', 1, 145, 8, first[1])]);
+    expect(out.slice(2).map((t) => t.weight)).toEqual([145, 145]);
   });
 
-  it('follows a heavier weight you chose when you still got the reps', () => {
+  it('follows a heavier weight you chose when you still got the reps, however much heavier', () => {
     const ex = plan('bench', four(130, 8));
     expect(adaptExercise(ex, [log('bench', 0, 135, 8, ex.sets[0])])[1].weight).toBe(135);
+    // Told 35 × 10, did 60 × 10: the rest go to 60.
+    const pd = plan('pushdown', four(35, 10, 15));
+    expect(adaptExercise(pd, [log('pushdown', 0, 60, 10, pd.sets[0])]).slice(1).map((t) => t.weight)).toEqual([60, 60, 60]);
+    // Told 35 × 10, did 50 × 10: never back below the 50 you just did.
+    expect(adaptExercise(pd, [log('pushdown', 0, 50, 10, pd.sets[0])])[1].weight).toBe(50);
   });
 
-  it('judges a rep range by its top: 13 of 8–12 is fine, 14 is easy', () => {
+  it('judges a set by the reps it showed, not the top of its rep range', () => {
     const ex = plan('ezCurl', four(50, 9, 12));
-    expect(adaptExercise(ex, [log('ezCurl', 0, 50, 13, ex.sets[0])])[1].weight).toBe(50);
-    expect(adaptExercise(ex, [log('ezCurl', 0, 50, 15, ex.sets[0])])[1].weight).toBeGreaterThan(50);
+    expect(adaptExercise(ex, [log('ezCurl', 0, 50, 10, ex.sets[0])])[1]).toEqual({ weight: 50, reps: 9, repMax: 12 });
+    // Two over: not enough for a heavier bar, so a rep more.
+    expect(adaptExercise(ex, [log('ezCurl', 0, 50, 11, ex.sets[0])])[1]).toMatchObject({ weight: 50, reps: 10 });
+    expect(adaptExercise(ex, [log('ezCurl', 0, 50, 13, ex.sets[0])])[1].weight).toBe(55);
   });
 
   it('changes the reps when the weight can’t move a whole step', () => {
@@ -87,26 +97,17 @@ describe('the workout adapting to your last set', () => {
 
   it('picks the next weight for a first time from the set you did', () => {
     const ex = plan('ezCurl', four(null as unknown as number, 8, 12).map((t) => ({ ...t, weight: null })));
-    const out = adaptExercise(ex, [log('ezCurl', 0, 40, 16, ex.sets[0])]);
-    expect(out[1].weight).toBeGreaterThan(40);
+    expect(adaptExercise(ex, [log('ezCurl', 0, 40, 16, ex.sets[0])])[1].weight).toBe(45);
+    // On plan: the rest show the weight you used.
+    expect(adaptExercise(ex, [log('ezCurl', 0, 40, 8, ex.sets[0])])[1].weight).toBe(40);
   });
 
   it('judges a logged set by the target it was logged against, even after you change it', () => {
-    // Set 2 showed 140 × 8 (after an easy set 1) and was logged at 140 × 8: the rest stay at 140.
+    // Set 2 showed 140 × 8 and was logged at 140 × 8: the rest follow it, at 140.
     const ex = plan('bench', four(130, 8));
     const logs = [log('bench', 0, 130, 14, ex.sets[0]), log('bench', 1, 140, 8, { weight: 140, reps: 8 })];
     const out = adaptExercise(ex, logs);
     expect(out[1]).toMatchObject({ weight: 140, reps: 8 });
     expect(out.slice(2).map((t) => t.weight)).toEqual([140, 140]);
-  });
-
-  it('sets a first-time weight outright from the first set, past the usual 10%', () => {
-    // A starting guess of 35, and the first set was 60 × 10: the rest go to 60, not 40.
-    const ex = plan('pushdown', four(35, 10, 15).map((t) => ({ ...t, firstTime: true as const })));
-    const out = adaptExercise(ex, [log('pushdown', 0, 60, 10, ex.sets[0])]);
-    expect(out.slice(1).map((t) => t.weight)).toEqual([60, 60, 60]);
-    // After that, the usual caps again.
-    const next = adaptExercise(ex, [log('pushdown', 0, 60, 10, ex.sets[0]), log('pushdown', 1, 60, 20, out[1])]);
-    expect(next[2].weight).toBe(65);
   });
 });

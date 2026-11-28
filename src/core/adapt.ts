@@ -4,19 +4,21 @@ import { EXERCISES } from './program';
 import type { ExerciseDef, ExercisePlan, SetLog, SetTarget } from './types';
 
 /**
- * The workout adapting as you go. A plan's targets come from past sessions; once you log a set,
- * the sets of that exercise still to do are worked out again from it:
+ * The workout adapting as you go, the way a coach watching your sets would. A plan's targets come
+ * from past sessions; once you log a set, the sets of that exercise still to do are worked out
+ * again from it:
  *
- * - Two or more reps past the target (or past the top of its rep range), or the target's reps at
- *   a heavier weight than it said: the weight goes up. Two or more reps short: it comes down.
- *   Within a rep either way is a normal set (reps drop a little as you tire), so nothing changes.
- * - How much: what that set says you could lift for the target's reps, by the same max formula
- *   as everywhere in the app (Epley), with the reps you're meant to leave in reserve on both sides
- *   (GUIDE's effort: a rep or two short of failure). One set can move it at most 10% up or 15%
- *   down, the way autoregulated programs adjust from set to set (APRE, Mann 2010; RPE-based load
- *   changes of 2–4% a rep, Helms 2018), and it's rounded to the weights you can load. The first
- *   time you do an exercise its weight is only a starting guess, so the first set you log sets it
- *   outright, however far off the guess was.
+ * - Within a rep of the target either way (at the weight it said, or the same effort at another
+ *   weight): on plan, and the sets after it follow the target it was done at.
+ * - Two or more reps past the target, or the target's reps at a heavier weight than it said: the
+ *   weight goes up. Two or more reps short: it comes down. By as much as the set says, not by a
+ *   fixed step: what you could lift for the target's reps at the same effort, from what you just
+ *   did, by the same max formula as everywhere in the app (Epley), with the reps you're meant to
+ *   leave in reserve (GUIDE's effort: a rep or two short of failure) and a rep fewer for tiring
+ *   from set to set. Reps past 20 don't count for more: max formulas are made for fewer. Rounded
+ *   to the weights you can load, and never below a weight you just did the target's reps with.
+ *   (Autoregulated programs set the next load from the last set like this: APRE, Mann 2010;
+ *   RPE-based load changes of 2–4% a rep, Helms 2018.)
  * - Where the weight can't change by a whole step (light dumbbells, the heaviest dumbbell you
  *   have, bodyweight), the reps change instead: up to a rep under what you just did, or down to it.
  * - Left as planned: warm-ups, singles and max attempts (worked up to on purpose), timed holds and
@@ -24,16 +26,16 @@ import type { ExerciseDef, ExercisePlan, SetLog, SetTarget } from './types';
  * The set just shows its new numbers; `why` is kept for anything that wants to say what changed.
  */
 
-/** A set's target after adapting, with what it was and why it changed (shown under the set). */
+/** A set's target after adapting, with what it was and why it changed. */
 export interface AdaptedTarget extends SetTarget {
   was?: { weight: number | null; reps: number };
   why?: string;
 }
 
-const UP_CAP = 1.1;
-const DOWN_CAP = 0.85;
 /** Reps a set can miss its target by, or beat it by, and still count as on plan. */
 const SLACK = 1;
+/** Reps past this don't count for more in the estimate. */
+const MOST_COUNTED = 20;
 
 const FIXED = /warm-up|single|max attempt/i;
 
@@ -70,8 +72,6 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
   let pick: number | null = null;
   let setReps: number | null = null;
   let because = '';
-  // Until a set is logged, a first-time weight is only a guess.
-  let guess = ex.sets.some((t) => t.firstTime);
   for (let i = 0; i < out.length; i++) {
     const planned = ex.sets[i];
     const done = byIndex.get(i);
@@ -81,7 +81,7 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
       const t = out[i];
       if (planned.weight === null && pick !== null) {
         t.weight = pick;
-        t.why = `${because}.`;
+        if (because) t.why = `${because}.`;
       }
       if (scale !== 1 && planned.weight) {
         const w = Math.min(cap, roundTo(planned.weight * scale, step));
@@ -103,27 +103,25 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
     if (done.targetWeight !== undefined) out[i].weight = done.targetWeight;
     if (done.targetReps !== undefined) out[i].reps = done.targetReps;
     if (/warm-up/i.test(planned.label ?? '')) continue;
-    const uncapped = guess;
-    guess = false;
     const tw = out[i].weight ?? done.weight;
     const tr = out[i].reps;
-    const hi = Math.max(tr, planned.repMax ?? tr) + SLACK;
-    const lo = tr - SLACK;
     // The reps this set comes to at the target's weight (more weight counts as more reps).
     const eq = !repsOnly && tw > 0 && done.weight > 0 ? (done.weight / tw) * (30 + done.reps + q) - 30 - q : done.reps;
-    if (eq <= hi && eq >= lo) continue;
+    if (Math.abs(eq - tr) <= SLACK) {
+      // On plan: the sets after it follow the target it was done at.
+      if (fixed) continue;
+      if (tw > 0 && planned.weight) scale = tw / planned.weight;
+      else if (tw > 0 && !repsOnly) pick = tw;
+      setReps = tr !== planned.reps ? tr : null;
+      continue;
+    }
     because = `last set was ${done.weight && !repsOnly ? `${fmtW(done.weight)} × ` : ''}${done.reps}`;
-    const up = eq > hi;
-    if (!repsOnly && tw > 0) {
-      // The weight for the target's reps at the same effort, from what you just did, rounded to a
-      // loadable weight without going past the caps.
-      const raw = (1 + (eq + q) / 30) / (1 + (tr + q) / 30);
-      let next = roundTo(tw * (uncapped ? raw : Math.min(UP_CAP, Math.max(DOWN_CAP, raw))), step);
-      if (!uncapped && next > tw * UP_CAP) next -= step;
-      if (!uncapped && next < tw * DOWN_CAP) next += step;
-      // On a light weight one step is more than the cap: take it if the set calls for a whole one.
-      if (next === tw && tw * raw >= tw + step) next = tw + step;
-      if (next === tw && tw * raw <= tw - step) next = tw - step;
+    const up = eq > tr;
+    if (!repsOnly && tw > 0 && done.weight > 0) {
+      const reps = Math.max(0, Math.min(MOST_COUNTED, done.reps) - 1);
+      let next = roundTo((done.weight * (1 + (reps + q) / 30)) / (1 + (tr + q) / 30), step);
+      if (up) next = Math.max(next, tw, done.reps >= tr ? done.weight : 0);
+      else next = Math.min(next, tw);
       next = Math.min(cap, next);
       if (next !== tw) {
         if (planned.weight) scale = next / planned.weight;
