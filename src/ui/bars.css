@@ -2694,6 +2694,14 @@ button.water-oz:active {
 
 /* What to do in a set, big: "135 LB × 6", in SF Rounded like Fitness's metrics. The set you're on
  * shows it in white; tap a number to change it. */
+/* Under a set the workout changed from the plan: what it was and why (core/adapt.ts). */
+.step-adapt {
+  margin: 2px 0 0;
+  text-align: right;
+  font-size: 13px;
+  line-height: 17px;
+  color: #8d8d93;
+}
 .step-presc {
   display: flex;
   align-items: baseline;

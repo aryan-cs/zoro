@@ -8,9 +8,10 @@ import type { WorkoutPlan } from '../core/progression';
 import { nextSet } from '../core/nextSet';
 import { rounds } from '../core/workoutTime';
 import { parseSaid } from '../core/sayParse';
+import { adaptPlan, type AdaptedTarget } from '../core/adapt';
 import { addExerciseToSession, buildPlan, deleteSession, finishSession, logSet, removeExtraExercise, unlogSet } from '../core/store';
 import { ExercisePicker } from '../ui/ExercisePicker';
-import type { ExercisePlan, ISODate, SetLog, SetTarget, TemplateId, WorkoutSession } from '../core/types';
+import type { ExercisePlan, ISODate, SetLog, TemplateId, WorkoutSession } from '../core/types';
 import { Bar, Btn, db, FitText, fmtLb, Header, IconBtn, NumberPrompt, NumField, Row, Section, useSettings, useToast } from '../ui/kit';
 import { useNav } from '../ui/nav';
 import { useListen } from '../ui/listen';
@@ -63,7 +64,7 @@ function useWakeLock(active: boolean) {
  * something else. A weight it doesn't know yet (an exercise's first time) asks to be picked.
  */
 function SetStep(props: {
-  target: SetTarget;
+  target: AdaptedTarget;
   ex: ExercisePlan;
   logged?: SetLog;
   current: boolean;
@@ -279,6 +280,8 @@ function SetStep(props: {
           )}
         </button>
       </div>
+      {/* Changed by the set before it: what it was and why. */}
+      {!done && props.target.why && <p className="step-adapt">{props.target.why}</p>}
       <SetEdit
         opened={prompt === 'both'}
         title={def.name}
@@ -537,8 +540,11 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     for (const s of logged) m.set(`${s.exerciseId}:${s.setIndex}`, s);
     return m;
   }, [logged]);
+  // The plan as it stands after what you've logged: an easy set raises the next ones, a hard one
+  // lowers them (core/adapt.ts). Each set is logged against the target it showed.
+  const live = useMemo(() => (plan ? adaptPlan(plan, logged, settings.dumbbellMax) : null), [plan, logged, settings.dumbbellMax]);
 
-  if (!session || !plan) return <Page />;
+  if (!session || !plan || !live) return <Page />;
 
   const totalSets = plan.exercises.reduce((n, e) => n + e.sets.length, 0);
 
@@ -548,7 +554,7 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
   type SetStepT = { kind: 'set'; ex: ExercisePlan; i: number; restAfter?: number };
   type RestStepT = { kind: 'rest'; sec: number; after: string; next?: string };
   const steps: (SetStepT | RestStepT)[] = [];
-  for (const { ex, i, restAfter } of rounds(plan.exercises, (e) => e.sets.length)) {
+  for (const { ex, i, restAfter } of rounds(live.exercises, (e) => e.sets.length)) {
     const set: SetStepT = { kind: 'set', ex, i };
     steps.push(set);
     if (restAfter > 0) {
@@ -595,9 +601,9 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
       toast(message);
       return false;
     };
-    const current = firstOpen?.ex.exerciseId ?? plan.exercises[0]?.exerciseId;
-    const at = Math.max(0, plan.exercises.findIndex((e) => e.exerciseId === current));
-    const ordered = [...plan.exercises.slice(at), ...plan.exercises.slice(0, at)];
+    const current = firstOpen?.ex.exerciseId ?? live.exercises[0]?.exerciseId;
+    const at = Math.max(0, live.exercises.findIndex((e) => e.exerciseId === current));
+    const ordered = [...live.exercises.slice(at), ...live.exercises.slice(0, at)];
     const noLoadOf = (id?: string) => {
       const d = id ? EXERCISES[id] : undefined;
       return !!d && ((d.kind === 'bodyweight' && !d.addedLoad) || !!d.timed || d.increment === 0);
@@ -610,7 +616,7 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     );
     if (!said?.sets.length) return fail('Couldn’t tell what you did');
     if (!said.exerciseId && said.elsewhere) return fail(`${EXERCISES[said.elsewhere].name} isn’t in this workout`);
-    const ex = plan.exercises.find((e) => e.exerciseId === (said.exerciseId ?? current));
+    const ex = live.exercises.find((e) => e.exerciseId === (said.exerciseId ?? current));
     if (!ex) return fail('Couldn’t tell which exercise');
     const open = ex.sets.map((_, i) => i).filter((i) => !byKey.get(`${ex.exerciseId}:${i}`));
     if (!open.length) return fail(`${ex.name} is done`);

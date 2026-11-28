@@ -118,6 +118,16 @@ describe('bench plan', () => {
     expect(benchState(settings, [wk1, rough]).step).toBe(1);
   });
 
+  it('doesn’t repeat the week for reps missed at a weight raised past the plan mid-workout', () => {
+    // Week 2 from a 210 max plans 165 × 3, then 155 × 5. An easy top set raised the back-offs to 175.
+    const wk1 = session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(3, 145, 5)], { benchStep: 0 });
+    const raised = session('2026-12-07', 'upperA', [['bench', 165, 6, 3], ['bench', 175, 5, 5], ['bench', 175, 5, 5], ['bench', 175, 4, 5], ['bench', 175, 3, 5]], { benchStep: 1 });
+    expect(benchState(settings, [wk1, raised]).step).toBe(2);
+    // The same misses at the planned weight still repeat it.
+    const missed = session('2026-12-07', 'upperA', [['bench', 165, 3, 3], ['bench', 155, 5, 5], ['bench', 155, 5, 5], ['bench', 155, 4, 5], ['bench', 155, 3, 5]], { benchStep: 1 });
+    expect(benchState(settings, [wk1, missed]).step).toBe(1);
+  });
+
   it('raises the max to the test day’s best and carries on into block 2', () => {
     const history: HistorySession[] = [session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(3, 145, 5)], { benchStep: 0 })];
     for (let step = 1; step <= 10; step++) history.push(session(`2026-12-${String(step + 1).padStart(2, '0')}`, 'upperA', sets(6, 150, 5), { benchStep: step }));

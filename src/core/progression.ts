@@ -162,14 +162,16 @@ export function planDouble(
 
 /**
  * Did a heavy bench day go to plan? Every prescribed set logged, and no more than one set short
- * of its reps (missing reps on two or more sets repeats the week).
+ * of its reps (missing reps on two or more sets repeats the week). A set the workout raised above
+ * the plan (core/adapt.ts, after an easy one) doesn't count as a miss: that's past the plan already.
  */
-export function benchSessionSucceeded(s: HistorySession, def: BenchStep | undefined = s.benchStep !== undefined ? BENCH_STEPS[s.benchStep] : undefined): boolean {
+export function benchSessionSucceeded(s: HistorySession, def: BenchStep | undefined = s.benchStep !== undefined ? BENCH_STEPS[s.benchStep] : undefined, max?: number): boolean {
   const bench = s.sets.filter((x) => x.exerciseId === 'bench');
   if (!bench.length) return false;
   const prescribed = def ? def.heavy.reduce((n, g) => n + g.sets, 0) : bench.length;
   if (bench.length < prescribed) return false;
-  const short = bench.filter((x) => x.targetReps !== undefined && x.reps < x.targetReps).length;
+  const planned = def && max ? loadSets(def.heavy, max) : undefined;
+  const short = bench.filter((x) => x.targetReps !== undefined && x.reps < x.targetReps && !(planned && x.weight > (planned[x.setIndex]?.weight ?? Infinity))).length;
   return short <= 1;
 }
 
@@ -200,7 +202,7 @@ export function benchState(settings: Settings, history: HistorySession[]): { ste
       const best = bench.reduce((m, x) => Math.max(m, e1rm(x.weight, x.reps)), 0);
       max = roundTo(Math.max(best, max), 5);
       step += 1;
-    } else if (def.easy || benchSessionSucceeded(s, def)) step += 1;
+    } else if (def.easy || benchSessionSucceeded(s, def, max)) step += 1;
     if (step >= BENCH_STEPS.length) step = BENCH_REPEAT_FROM;
   }
   return { step, max };
