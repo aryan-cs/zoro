@@ -3,7 +3,7 @@ import { Dialog, DialogButton, Page } from 'konsta/react';
 import { Sym } from '../ui/Sym';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { warmVideos } from '../core/guide';
-import { EXERCISES, TEMPLATES } from '../core/program';
+import { EXERCISES, repsEach, setWords, TEMPLATES, weightEach } from '../core/program';
 import type { WorkoutPlan } from '../core/progression';
 import { nextSet } from '../core/nextSet';
 import { rounds } from '../core/workoutTime';
@@ -141,7 +141,7 @@ function SetStep(props: {
   }, [running, endsAt]);
   const weight = props.logged?.weight ?? edit.w ?? props.target.weight ?? props.fallbackWeight;
   const reps = props.logged?.reps ?? edit.r ?? props.target.reps;
-  const repUnit = def.timed ? 'sec' : def.perSide ? 'each' : 'reps';
+  const repUnit = def.timed ? 'sec' : repsEach(def) ? 'each' : 'reps';
   // Two minutes or more is entered and shown in minutes.
   const inMinutes = !!def.timed && reps >= 120;
 
@@ -255,14 +255,14 @@ function SetStep(props: {
               ) : (
                 <>
                   {fmtLb(weight)}
-                  <small>{def.addedLoad ? '+LB' : 'LB'}</small>
+                  <small>{def.addedLoad ? '+LB' : weightEach(def) ? 'LB EACH' : 'LB'}</small>
                 </>
               )}
             </button>
             <span className="step-times">×</span>
           </>
         )}
-        <button type="button" className="step-num" onClick={() => !props.readOnly && setPrompt('r')} aria-label={`Change ${repUnit}`}>
+        <button type="button" className="step-num" onClick={() => !props.readOnly && setPrompt('r')} aria-label={repUnit === 'sec' ? 'Change seconds' : 'Change reps'}>
           {def.timed ? (
             // A long hold or walk reads in minutes: 20 MIN, then 19 MIN 43 SEC as it counts down.
             // Each side: 45 SEC EACH, then SIDE 1 and SIDE 2 as it counts down.
@@ -275,7 +275,7 @@ function SetStep(props: {
           ) : (
             <>
               {clockLeft}
-              <small>{def.perSide ? 'REPS EACH' : 'REPS'}</small>
+              <small>{repUnit === 'each' ? 'REPS EACH' : 'REPS'}</small>
             </>
           )}
         </button>
@@ -286,6 +286,7 @@ function SetStep(props: {
         weight={noLoad ? undefined : weight}
         reps={reps}
         repUnit={repUnit}
+        weightEach={weightEach(def)}
         onCancel={() => setPrompt(null)}
         onSave={(w, r) => {
           setPrompt(null);
@@ -323,7 +324,7 @@ function SetStep(props: {
 }
 
 /** Change a set's weight and reps together (touch and hold a set). */
-function SetEdit(props: { opened: boolean; title: string; weight?: number; reps: number; repUnit: string; onCancel: () => void; onSave: (w: number | undefined, r: number) => void }) {
+function SetEdit(props: { opened: boolean; title: string; weight?: number; weightEach?: boolean; reps: number; repUnit: string; onCancel: () => void; onSave: (w: number | undefined, r: number) => void }) {
   const [w, setW] = useState('');
   const [r, setR] = useState('');
   useEffect(() => {
@@ -345,7 +346,7 @@ function SetEdit(props: { opened: boolean; title: string; weight?: number; reps:
             <label>
               <span>Weight</span>
               <NumField value={w} onChange={setW} label="Weight" width="w-24" placeholder="lb" />
-              <span className="set-edit-unit">lb</span>
+              <span className="set-edit-unit">{props.weightEach ? 'lb each' : 'lb'}</span>
             </label>
           ) : null}
           <label>
@@ -654,7 +655,7 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     if (step?.restAfter) setRest({ after: `${ex.exerciseId}:${last.i}`, startedAt: Date.now(), endsAt: Date.now() + step.restAfter * 1000 });
     if (clock && done.some((d) => clock.key === `${ex.exerciseId}:${d.i}`)) setClock(null);
     const what = (d: { weight: number; reps: number }) =>
-      EXERCISES[ex.exerciseId].timed ? durationWords(d.reps) : `${noLoad || !d.weight ? '' : `${fmtLb(d.weight)} lb × `}${d.reps}`;
+      EXERCISES[ex.exerciseId].timed ? durationWords(d.reps) : setWords(EXERCISES[ex.exerciseId], noLoad ? null : d.weight, d.reps, fmtLb);
     toast(done.length === 1 ? `${ex.name}, Set ${last.i + 1}: ${what(last)}` : `${ex.name}: ${done.map(what).join(', ')}`);
     return true;
   };

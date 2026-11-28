@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXERCISES, keepDone, optionalForWeekday, TEMPLATES, templateForWeekday } from './program';
+import { EXERCISES, keepDone, optionalForWeekday, setWords, TEMPLATES, templateForWeekday } from './program';
 import { benchState, planBenchVariation, planBenchVolume, planDouble, planWorkout, type HistorySession } from './progression';
 import { DEFAULT_SETTINGS } from './settings';
 import type { PrescribedExercise, SetLog, Settings } from './types';
@@ -241,5 +241,22 @@ describe('one exercise per slot', () => {
     expect(ids).toContain('ezCurl');
     expect(ids).not.toContain('dbCurl');
     expect(keepDone(TEMPLATES.arms, ['ezCurl', 'dbCurl']).exercises.map((e) => e.exerciseId)).toContain('dbCurl');
+  });
+});
+
+describe('saying each', () => {
+  const f = (n: number) => String(n);
+  it('says each for a dumbbell in each hand or one side at a time', () => {
+    expect(setWords(EXERCISES.dbCurl, 30, 4, f)).toBe('30 lb each × 4 each');
+    expect(setWords(EXERCISES.cableLateral, 20, 12, f)).toBe('20 lb each × 12 each');
+    expect(setWords(EXERCISES.bulgarian, 15, 10, f)).toBe('15 lb each × 10 each');
+  });
+  it('doesn’t for one weight with both hands, or one dumbbell', () => {
+    expect(setWords(EXERCISES.bench, 135, 5, f)).toBe('135 lb × 5');
+    expect(setWords(EXERCISES.pushdown, 60, 10, f)).toBe('60 lb × 10');
+    expect(setWords(EXERCISES.ezCurl, 60, 10, f)).toBe('60 lb × 10');
+    // One dumbbell, one leg at a time.
+    expect(setWords(EXERCISES.calfRaise, 25, 12, f)).toBe('25 lb × 12 each');
+    expect(setWords(EXERCISES.hangingLegRaise, 0, 10, f)).toBe('10');
   });
 });

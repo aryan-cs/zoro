@@ -77,6 +77,7 @@ export const EXERCISES: Record<string, ExerciseDef> = Object.fromEntries(
     }),
     ex('calfRaise', 'Single-Leg Calf Raise', 'dumbbell', 5, ['calves'], {
       perSide: true,
+      oneDumbbell: true,
       cue: 'Stand on a plate, hold a dumbbell.',
     }),
     ex('bulgarian', 'Bulgarian Split Squat', 'dumbbell', 5, ['quads', 'glutes'], { perSide: true }),
@@ -328,6 +329,25 @@ export function prescriptionFor(exerciseId: string): PrescribedExercise {
 }
 
 /** A workout with exercises added to the end of it. */
+/**
+ * Whether a weight is for each hand or side, said "30 lb each": a dumbbell in each hand, or one arm
+ * or leg at a time on a cable.
+ */
+export function weightEach(def: ExerciseDef): boolean {
+  return !def.oneDumbbell && (def.kind === 'dumbbell' || !!def.perSide);
+}
+
+/** Whether reps are for each arm or side, said "8 each": one side at a time, or a dumbbell in each hand. */
+export function repsEach(def: ExerciseDef): boolean {
+  return !!def.perSide || (def.kind === 'dumbbell' && !def.oneDumbbell);
+}
+
+/** A set in words: "30 lb each × 8 each", "135 lb × 5", "12" (no weight). */
+export function setWords(def: ExerciseDef, weight: number | null | undefined, reps: number, fmtW: (n: number) => string): string {
+  const w = weight ? `${fmtW(weight)} lb${weightEach(def) ? ' each' : ''} × ` : '';
+  return `${w}${reps}${repsEach(def) ? ' each' : ''}`;
+}
+
 /**
  * A workout started (or done) before an exercise took over from another keeps the one you did:
  * its logged sets stay in their place instead of the new one starting beside them.

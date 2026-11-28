@@ -16,6 +16,8 @@ export interface ExerciseDef {
   perSide?: boolean;
   /** For bodyweight moves, the logged weight is added load. */
   addedLoad?: boolean;
+  /** A dumbbell exercise done holding just one (its weight isn't per hand). */
+  oneDumbbell?: boolean;
   cue?: string;
   /**
    * The exercise this one took over from in the plan (a bar lift now done with a dumbbell in each

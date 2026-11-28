@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { createPortal } from 'react-dom';
 import { addDays, averageSleep, carbTarget, chartDays, e1rm, estimateEnergy, formatMinutes, roundTo, sevenDayAverage, sumEntries, weeklyRate, weightTrend } from '../core/calc';
 import { saveSettings, saveTarget } from '../core/db';
-import { EXERCISES, TEMPLATES } from '../core/program';
+import { EXERCISES, setWords, TEMPLATES } from '../core/program';
 import { benchState } from '../core/progression';
 import { dailyIntake, dailySteps, dailyWater, deleteLiftEntry, liftEntries, loadHistory, metricsOf, saveLiftEntry, saveMetric, today, waterGoalOn } from '../core/store';
 import { bestSetsByDay } from '../core/lifts';
@@ -212,7 +212,7 @@ function Lifts() {
               // The set behind each day's point; a variation's says which (it stands in for bench).
               notes: days.map((d) => {
                 const b = points.find((x) => x.date === d);
-                return b ? `${b.from ? `${EXERCISES[b.from].name}: ` : ''}${fmtLb(b.weight)} lb × ${b.reps}` : null;
+                return b ? `${b.from ? `${EXERCISES[b.from].name}: ` : ''}${setWords(EXERCISES[b.from ?? lift], b.weight, b.reps, fmtLb)}` : null;
               }),
             },
             ...(goal ? [{ label: 'Goal', data: days.map(() => goal), color: 'rgba(255,255,255,0.3)' }] : []),
@@ -346,7 +346,7 @@ function Lifts() {
         <Section title="Best Sets">
           {logged.map((id) => {
             const top = best[id].filter((b) => !b.from).reduce((a, b) => (b.e1rm > a.e1rm ? b : a));
-            return <Row key={id} title={EXERCISES[id].name} right={`${fmtLb(top.weight)} × ${top.reps}`} />;
+            return <Row key={id} title={EXERCISES[id].name} right={setWords(EXERCISES[id], top.weight, top.reps, fmtLb)} />;
           })}
         </Section>
       )}
