@@ -94,10 +94,13 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
       }
       continue;
     }
+    // A logged set keeps the target it was logged against (what it showed then), so changing
+    // what you did on it later is judged against that, not against the plan.
+    if (done.targetWeight !== undefined) out[i].weight = done.targetWeight;
+    if (done.targetReps !== undefined) out[i].reps = done.targetReps;
     if (/warm-up/i.test(planned.label ?? '')) continue;
-    // What this set was logged against (what it showed then), else what it shows now.
-    const tw = done.targetWeight ?? out[i].weight ?? done.weight;
-    const tr = done.targetReps ?? out[i].reps;
+    const tw = out[i].weight ?? done.weight;
+    const tr = out[i].reps;
     const hi = Math.max(tr, planned.repMax ?? tr) + SLACK;
     const lo = tr - SLACK;
     // The reps this set comes to at the target's weight (more weight counts as more reps).

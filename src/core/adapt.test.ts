@@ -90,4 +90,13 @@ describe('the workout adapting to your last set', () => {
     const out = adaptExercise(ex, [log('ezCurl', 0, 40, 16, ex.sets[0])]);
     expect(out[1].weight).toBeGreaterThan(40);
   });
+
+  it('judges a logged set by the target it was logged against, even after you change it', () => {
+    // Set 2 showed 140 × 8 (after an easy set 1) and was logged at 140 × 8: the rest stay at 140.
+    const ex = plan('bench', four(130, 8));
+    const logs = [log('bench', 0, 130, 14, ex.sets[0]), log('bench', 1, 140, 8, { weight: 140, reps: 8 })];
+    const out = adaptExercise(ex, logs);
+    expect(out[1]).toMatchObject({ weight: 140, reps: 8 });
+    expect(out.slice(2).map((t) => t.weight)).toEqual([140, 140]);
+  });
 });

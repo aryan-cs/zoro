@@ -8,7 +8,7 @@ import type { WorkoutPlan } from '../core/progression';
 import { nextSet } from '../core/nextSet';
 import { rounds } from '../core/workoutTime';
 import { parseSaid } from '../core/sayParse';
-import { adaptPlan, type AdaptedTarget } from '../core/adapt';
+import { adaptExercise, adaptPlan, type AdaptedTarget } from '../core/adapt';
 import { addExerciseToSession, buildPlan, deleteSession, finishSession, logSet, removeExtraExercise, unlogSet } from '../core/store';
 import { ExercisePicker } from '../ui/ExercisePicker';
 import type { ExercisePlan, ISODate, SetLog, TemplateId, WorkoutSession } from '../core/types';
@@ -621,15 +621,23 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     const noLoad = noLoadOf(ex.exerciseId);
     const done: { i: number; weight: number; reps: number }[] = [];
     let lastWeight = [...logged].filter((x) => x.exerciseId === ex.exerciseId).sort((a, b) => b.setIndex - a.setIndex)[0]?.weight;
+    // Several sets said at once: each one's target is worked out after the ones before it, as if
+    // ticked one by one; a weight you said carries on to the sets after it you didn't give one.
+    const planned = plan.exercises.find((e) => e.exerciseId === ex.exerciseId) ?? ex;
+    const sofar: SetLog[] = [...logged];
+    let spoken: number | undefined;
     for (const [k, s] of said.sets.slice(0, open.length).entries()) {
       const i = open[k];
-      const t = ex.sets[i];
-      const weight = noLoad ? (s.weight ?? 0) : (s.weight ?? t.weight ?? lastWeight);
+      const t = adaptExercise(planned, sofar, { deload: plan.deload, dumbbellMax: settings.dumbbellMax })[i];
+      if (s.weight !== undefined) spoken = s.weight;
+      const weight = noLoad ? (s.weight ?? 0) : (s.weight ?? spoken ?? t.weight ?? lastWeight);
       if (weight === undefined) return fail(`Say the weight for ${ex.name} too`);
       lastWeight = weight;
       const reps = s.reps ?? t.reps;
       done.push({ i, weight, reps });
-      await logSet({ sessionId, date: session.date, exerciseId: ex.exerciseId, setIndex: i, weight, reps, targetWeight: t.weight, targetReps: t.reps }, db);
+      const row = { sessionId, date: session.date, exerciseId: ex.exerciseId, setIndex: i, weight, reps, targetWeight: t.weight, targetReps: t.reps };
+      await logSet(row, db);
+      sofar.push({ ...row, completedAt: Date.now() });
     }
     // The rest after the last set you said, as if you'd ticked it.
     const last = done[done.length - 1];

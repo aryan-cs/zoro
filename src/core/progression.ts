@@ -46,8 +46,24 @@ function weightStep(def: ExerciseDef): number {
   return def.kind === 'barbell' ? 5 : def.increment || 5;
 }
 
-function topWeight(sets: SetLog[]): number {
-  return sets.reduce((m, s) => Math.max(m, s.weight), 0);
+/**
+ * The weight a session settled on: the one most of its sets were done at (the later one on a tie).
+ * The workout adapts as you go (core/adapt.ts), so after an easy first set the rest may be heavier,
+ * or lighter after a hard one; next time picks up from where it settled, not from that first set.
+ */
+function workingWeight(sets: SetLog[]): number {
+  const count = new Map<number, number>();
+  for (const s of sets) count.set(s.weight, (count.get(s.weight) ?? 0) + 1);
+  let best = 0;
+  let most = 0;
+  for (const s of [...sets].sort((a, b) => a.setIndex - b.setIndex)) {
+    const n = count.get(s.weight) ?? 0;
+    if (n >= most) {
+      most = n;
+      best = s.weight;
+    }
+  }
+  return best;
 }
 
 /** Past sessions that included this exercise, newest first. */
@@ -106,7 +122,7 @@ export function planDouble(
     return { sets: make(start, [rx.repMin]), notes };
   }
 
-  const lastWeight = topWeight(last.sets);
+  const lastWeight = workingWeight(last.sets);
   const capped = def.kind === 'dumbbell' && lastWeight >= settings.dumbbellMax;
   const effMax = capped ? DUMBBELL_EXTENDED_REPS : rx.repMax;
   const lastReps = last.sets.filter((s) => s.weight === lastWeight).map((s) => s.reps);
@@ -141,7 +157,7 @@ export function planDouble(
   if (
     !noLoad &&
     prev &&
-    topWeight(prev.sets) === lastWeight &&
+    workingWeight(prev.sets) === lastWeight &&
     avg(last.sets) < rx.repMin &&
     avg(prev.sets) < rx.repMin &&
     lastWeight > 0

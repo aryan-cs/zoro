@@ -200,3 +200,15 @@ describe('workoutDayPercent', () => {
     expect(workoutDayPercent(['upperA'], [], [], 5)).toBe(0);
   });
 });
+
+describe('next time, after a workout that adapted', () => {
+  const curl = (over: Partial<PrescribedExercise> = {}) => rx({ exerciseId: 'ezCurl', sets: 4, repMin: 8, repMax: 12, ...over });
+  it('picks up from the weight the session settled on, raised or lowered', () => {
+    const raised = session('2026-12-01', 'upperB', [['ezCurl', 50, 15], ['ezCurl', 55, 9], ['ezCurl', 55, 9], ['ezCurl', 55, 8]]);
+    const up = planDouble(curl(), EXERCISES.ezCurl, [raised], 'upperB', settings, false);
+    expect(up.sets.map((x) => x.weight)).toEqual([55, 55, 55, 55]);
+    expect(up.sets.map((x) => x.reps)).toEqual([10, 10, 9, 8]);
+    const lowered = session('2026-12-01', 'upperB', [['ezCurl', 50, 5], ['ezCurl', 45, 9], ['ezCurl', 45, 9], ['ezCurl', 45, 8]]);
+    expect(planDouble(curl(), EXERCISES.ezCurl, [lowered], 'upperB', settings, false).sets[0].weight).toBe(45);
+  });
+});
