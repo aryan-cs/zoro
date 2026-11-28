@@ -6,9 +6,10 @@ import { useSync } from '../ui/sync';
 
 /**
  * Apple Health, on its own: a Shortcuts automation runs Connect Zoro to Health (scripts/make-health-shortcut.py)
- * when an app you open every morning opens. Once a day it sends the last two days' sleep and steps
- * through the backup repo for Zoro to bring in (src/ui/healthSync.ts); later runs that day stop at once. iOS doesn't let
- * an app add an automation, so this walks you through making it once.
+ * when an app you open every morning opens. Once a day it sends the last two days' sleep and each
+ * day's step total for the last 30 days (Health's own totals) through the backup repo for Zoro to
+ * bring in (src/ui/healthSync.ts); later runs that day stop at once. iOS doesn't let an app add an
+ * automation, so this walks you through making it once.
  */
 
 /** Runs Connect Zoro to Health now (the first run is when iOS asks to read Apple Health). */

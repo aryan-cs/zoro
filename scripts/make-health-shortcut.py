@@ -1,16 +1,17 @@
-"""Build and sign the "Connect Zoro to Health" shortcut: last night's sleep and the last two days' steps
-from Apple Health, sent to Zoro on their own.
+"""Build and sign the "Connect Zoro to Health" shortcut: the last two days' sleep and each day's step
+total for the last 30 days from Apple Health, sent to Zoro on their own.
 
 Run on a Mac: python3 scripts/make-health-shortcut.py
 Writes public/ZoroHealth.shortcut (signed so anyone can add it). Nothing personal is in it: adding
 it asks for the backup key and repo (Import Questions), which stay on that iPhone.
 
 Once a day (the first run after 5 AM; a note in the Shortcuts folder, Zoro Health.txt, remembers
-the day), the shortcut finds Sleep and Steps samples from the last two days, builds one block of
-text:
+the day), the shortcut finds Sleep samples from the last two days and the day-by-day Steps totals
+for the last 30 days (Health's own totals, "Group by Day": the same numbers the Health app shows,
+with the iPhone's and a watch's steps not counted twice), builds one block of text:
     ZORO-HEALTH1
     <sleep start dates> --- <sleep end dates> --- <sleep values (Asleep Core, Awake, ...)>
-    --- <step start dates> --- <step counts> --- <step sources (iPhone, Apple Watch)>
+    --- <step start dates (each day)> --- <step totals> --- <step sources (blank for totals)>
 (each list one item per line, each "---" on its own line), and saves it to the backup repo as
 health/<yyyyMMdd-HHmmss>.txt through GitHub's API. A Shortcuts automation runs it (when an app you
 open every morning opens: Apple Health can't be read while the iPhone is locked; later opens that
@@ -44,8 +45,15 @@ def samples(prop: str, iso: bool, uid: str = FIND) -> dict:
     return {'Type': 'ActionOutput', 'OutputUUID': uid, 'OutputName': 'Health Samples', 'Aggrandizements': agg}
 
 
-def find(uid: str, kind: str, days: int) -> dict:
-    """Find Health Samples of a type from the last `days` days, oldest first."""
+# Filter operators, as Shortcuts stores them: 1001 is "is in the last", 1002 is "is today" (Apple's
+# Morning Report gallery shortcut; checked in the iOS 27 Simulator, where 1000 is "is in the next").
+IN_THE_LAST = 1001
+
+
+def find(uid: str, kind: str, days: int, group: str | None = None) -> dict:
+    """Find Health Samples of a type from the last `days` days, oldest first; `group` ("Day") sums
+    them per day as Health does (each day's total, a day without any as 0)."""
+    extra = {'WFHKSampleFilteringGroupBy': group} if group else {}
     return {
         'WFWorkflowActionIdentifier': 'is.workflow.actions.filter.health.quantity',
         'WFWorkflowActionParameters': {
@@ -57,13 +65,14 @@ def find(uid: str, kind: str, days: int) -> dict:
                     'WFActionParameterFilterTemplates': [
                         # iOS 27 saves the type as a substitutable string (a plain one shows as "Choose").
                         {'Bounded': True, 'Operator': 4, 'Property': 'Type', 'Removable': False, 'Values': {'Enumeration': {'Value': kind, 'WFSerializationType': 'WFStringSubstitutableState'}}},
-                        {'Bounded': True, 'Operator': 1002, 'Property': 'Start Date', 'Removable': True, 'Values': {'Number': days, 'Unit': 16}},
+                        {'Bounded': True, 'Operator': IN_THE_LAST, 'Property': 'Start Date', 'Removable': True, 'Values': {'Number': days, 'Unit': 16}},
                     ],
                 },
                 'WFSerializationType': 'WFContentPredicateTableTemplate',
             },
             'WFContentItemSortProperty': 'Start Date',
             'WFContentItemSortOrder': 'Oldest First',
+            **extra,
         },
     }
 
@@ -140,7 +149,7 @@ def if_end(group: str) -> dict:
 
 
 IS = 4
-MARK_FILE = 'Zoro Health.txt'  # in the Shortcuts folder: the last day it brought in last night
+MARK_FILE = 'Zoro Health 2.txt'  # in the Shortcuts folder: the day it last ran (a new name, so this version runs at once)
 now = {'Type': 'CurrentDate'}
 
 actions = [
@@ -167,9 +176,13 @@ actions = [
     if_start(SKIP, output(LAST, 'Text'), IS, tokens(output(DAY, 'Text'))),
     {'WFWorkflowActionIdentifier': 'is.workflow.actions.exit', 'WFWorkflowActionParameters': {}},
     if_end(SKIP),
-    # Two days of each, so a day that didn't send still comes in the next.
+    # Two days of sleep, so a night a missed day didn't send still comes in. Steps: each day's
+    # total for the last 30 days, so History's month fills in and any day missed (or counted early,
+    # as the morning's run does for today) comes in right the next time. Not more: iOS won't let
+    # one action share 100 Health items without Settings › Apps › Shortcuts › Advanced › Allow
+    # Sharing Large Amounts of Data (checked in the iOS 27 Simulator: 42 went, 101 didn't).
     find(FIND, 'Sleep', 2),
-    find(STEPS, 'Steps', 2),
+    find(STEPS, 'Steps', 30, group='Day'),
     {
         'WFWorkflowActionIdentifier': 'is.workflow.actions.gettext',
         'WFWorkflowActionParameters': {
