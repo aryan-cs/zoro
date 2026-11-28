@@ -63,6 +63,8 @@ export interface SetTarget {
   /** Upper bound shown to the user, e.g. "8–12". */
   repMax?: number;
   label?: string;
+  /** A first-time weight (your starting guess, not from sets you've done): the first set you log sets it outright. */
+  firstTime?: true;
 }
 
 export interface ExercisePlan {

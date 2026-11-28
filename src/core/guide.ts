@@ -227,7 +227,7 @@ export const GUIDE: Record<string, Guide> = {
   },
   pushdown: {
     photo: 'triceps-pushdown',
-    tips: ['Elbows pinned to your sides. Push down until your arms are straight.', 'Let the bar rise until your forearms are just past parallel, then push again.'],
+    tips: ['Both arms at once, elbows pinned to your sides. Push down until your arms are straight.', 'Let the bar rise until your forearms are just past parallel, then push again.'],
     effort: 'last',
   },
   skullCrusher: {

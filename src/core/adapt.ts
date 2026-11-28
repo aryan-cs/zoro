@@ -14,7 +14,9 @@ import type { ExerciseDef, ExercisePlan, SetLog, SetTarget } from './types';
  *   as everywhere in the app (Epley), with the reps you're meant to leave in reserve on both sides
  *   (GUIDE's effort: a rep or two short of failure). One set can move it at most 10% up or 15%
  *   down, the way autoregulated programs adjust from set to set (APRE, Mann 2010; RPE-based load
- *   changes of 2–4% a rep, Helms 2018), and it's rounded to the weights you can load.
+ *   changes of 2–4% a rep, Helms 2018), and it's rounded to the weights you can load. The first
+ *   time you do an exercise its weight is only a starting guess, so the first set you log sets it
+ *   outright, however far off the guess was.
  * - Where the weight can't change by a whole step (light dumbbells, the heaviest dumbbell you
  *   have, bodyweight), the reps change instead: up to a rep under what you just did, or down to it.
  * - Left as planned: warm-ups, singles and max attempts (worked up to on purpose), timed holds and
@@ -68,6 +70,8 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
   let pick: number | null = null;
   let setReps: number | null = null;
   let because = '';
+  // Until a set is logged, a first-time weight is only a guess.
+  let guess = ex.sets.some((t) => t.firstTime);
   for (let i = 0; i < out.length; i++) {
     const planned = ex.sets[i];
     const done = byIndex.get(i);
@@ -99,6 +103,8 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
     if (done.targetWeight !== undefined) out[i].weight = done.targetWeight;
     if (done.targetReps !== undefined) out[i].reps = done.targetReps;
     if (/warm-up/i.test(planned.label ?? '')) continue;
+    const uncapped = guess;
+    guess = false;
     const tw = out[i].weight ?? done.weight;
     const tr = out[i].reps;
     const hi = Math.max(tr, planned.repMax ?? tr) + SLACK;
@@ -112,9 +118,9 @@ export function adaptExercise(ex: ExercisePlan, logged: SetLog[], opts: { deload
       // The weight for the target's reps at the same effort, from what you just did, rounded to a
       // loadable weight without going past the caps.
       const raw = (1 + (eq + q) / 30) / (1 + (tr + q) / 30);
-      let next = roundTo(tw * Math.min(UP_CAP, Math.max(DOWN_CAP, raw)), step);
-      if (next > tw * UP_CAP) next -= step;
-      if (next < tw * DOWN_CAP) next += step;
+      let next = roundTo(tw * (uncapped ? raw : Math.min(UP_CAP, Math.max(DOWN_CAP, raw))), step);
+      if (!uncapped && next > tw * UP_CAP) next -= step;
+      if (!uncapped && next < tw * DOWN_CAP) next += step;
       // On a light weight one step is more than the cap: take it if the set calls for a whole one.
       if (next === tw && tw * raw >= tw + step) next = tw + step;
       if (next === tw && tw * raw <= tw - step) next = tw - step;

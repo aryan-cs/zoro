@@ -99,4 +99,14 @@ describe('the workout adapting to your last set', () => {
     expect(out[1]).toMatchObject({ weight: 140, reps: 8 });
     expect(out.slice(2).map((t) => t.weight)).toEqual([140, 140]);
   });
+
+  it('sets a first-time weight outright from the first set, past the usual 10%', () => {
+    // A starting guess of 35, and the first set was 60 × 10: the rest go to 60, not 40.
+    const ex = plan('pushdown', four(35, 10, 15).map((t) => ({ ...t, firstTime: true as const })));
+    const out = adaptExercise(ex, [log('pushdown', 0, 60, 10, ex.sets[0])]);
+    expect(out.slice(1).map((t) => t.weight)).toEqual([60, 60, 60]);
+    // After that, the usual caps again.
+    const next = adaptExercise(ex, [log('pushdown', 0, 60, 10, ex.sets[0]), log('pushdown', 1, 60, 20, out[1])]);
+    expect(next[2].weight).toBe(65);
+  });
 });

@@ -44,6 +44,8 @@ export const EXERCISES: Record<string, ExerciseDef> = Object.fromEntries(
     // Arms
     ex('ohTricepsExt', 'Overhead Cable Triceps Extension', 'cable', 5, ['triceps']),
     ex('leaningOhExt', 'Leaning Single-Arm Overhead Extension', 'cable', 5, ['triceps'], { perSide: true }),
+    // Both arms at once: one arm at a time grows the muscle the same (Sports Med 2025 meta-analysis
+    // of 9 trials, PMID 39794667; strength follows whichever you train) but takes twice as long.
     ex('pushdown', 'Triceps Pushdown', 'cable', 5, ['triceps']),
     ex('skullCrusher', 'Skull Crushers', 'barbell', 5, ['triceps']),
     ex('inclineCurl', 'Incline Dumbbell Curl', 'dumbbell', 5, ['biceps']),
