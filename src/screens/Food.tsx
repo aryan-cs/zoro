@@ -82,9 +82,6 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
   const before = useRef<Map<string, DOMRect> | null>(null);
   // The slides running now, cut short (back to the real layout) before the next one is measured.
   const running = useRef<Animation[]>([]);
-  // Where the cards, rows and gap end up after the latest move, relative to the list: the drop
-  // spot is worked out from these, so cards still sliding don't move it back and forth.
-  const targets = useRef<{ cards: { meal: Meal; top: number; bottom: number; mids: number[] }[]; gap: number | null } | null>(null);
 
   /** Remember where everything is drawn now, so the next render can slide it from there (FLIP). */
   const snapshot = useCallback(() => {
@@ -107,23 +104,6 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
     }
     const els = [...box.querySelectorAll<HTMLElement>('[data-flip]')];
     const now = new Map(els.map((el) => [el.dataset.flip!, el.getBoundingClientRect()]));
-    if (drop) {
-      const base = box.getBoundingClientRect().top;
-      targets.current = {
-        cards: [...box.querySelectorAll<HTMLElement>('[data-meal]')].map((section) => {
-          const r = section.querySelector<HTMLElement>('.meal-card')!.getBoundingClientRect();
-          const mids = [...section.querySelectorAll<HTMLElement>('[data-entry-id]')].map((row) => {
-            const b = row.getBoundingClientRect();
-            return b.top - base + b.height / 2;
-          });
-          return { meal: section.dataset.meal as Meal, top: r.top - base, bottom: r.bottom - base, mids };
-        }),
-        gap: (() => {
-          const g = box.querySelector<HTMLElement>('[data-placeholder]');
-          return g ? g.getBoundingClientRect().top - base : null;
-        })(),
-      };
-    } else targets.current = null;
     if (!old) return;
     const timing = { duration: SLIDE_SPRING.ms, easing: SLIDE_SPRING.easing };
     for (const el of els) {
@@ -154,6 +134,11 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
     let active = false;
     let current: Drop | null = null;
     let suppressClick = false;
+    // Every place the food could land, measured once as it lifts: a meal, its place among that
+    // meal's foods, and where the gap's top would be there (from the top of the list). The gap only
+    // ever pushes down what's below it, so where it starts doesn't depend on where it was before.
+    let slots: { meal: Meal; index: number; y: number }[] = [];
+    let landY: number | null = null;
 
     const move = (next: Drop) => {
       if (current && next.meal === current.meal && next.index === current.index) return;
@@ -161,29 +146,44 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       snapshot();
       setDrop(next);
     };
-    /**
-     * The meal and place under the finger, from where the cards and rows end up (not where their
-     * slides have them right now): the nearest card, then how many of its rows sit above.
-     */
-    const spotAt = (y: number, id: number, height: number): Drop | null => {
-      const t = targets.current;
-      if (!t?.cards.length) return null;
-      const yy = y - el.getBoundingClientRect().top;
-      let best = t.cards[0];
-      let bestD = Infinity;
-      for (const c of t.cards) {
-        const d = yy < c.top ? c.top - yy : yy > c.bottom ? yy - c.bottom : 0;
-        if (d < bestD) {
-          bestD = d;
-          best = c;
-        }
-      }
-      return { id, meal: best.meal, index: best.mids.filter((m) => m < yy).length, height };
+    /** The places it could land, with the dragged row (`id`, `h` tall) taken out of the list. */
+    const measure = (id: number, h: number) => {
+      const base = el.getBoundingClientRect().top;
+      const empty = el.querySelector<HTMLElement>('.meal-row.is-empty')?.getBoundingClientRect().height ?? 44;
+      const out: typeof slots = [];
+      let shift = 0; // how far everything below the dragged row moves up once it's out
+      el.querySelectorAll<HTMLElement>('[data-meal]').forEach((section) => {
+        const meal = section.dataset.meal as Meal;
+        const head = section.querySelector<HTMLElement>('.meal-row.is-head')!.getBoundingClientRect();
+        const rows = [...section.querySelectorAll<HTMLElement>('[data-entry-id]')];
+        const dragged = rows.find((r) => Number(r.dataset.entryId) === id);
+        const draggedTop = dragged?.getBoundingClientRect().top ?? Infinity;
+        const others = rows.filter((r) => r !== dragged);
+        out.push({ meal, index: 0, y: head.bottom - base + shift });
+        others.forEach((row, k) => {
+          const b = row.getBoundingClientRect();
+          out.push({ meal, index: k + 1, y: b.bottom - base + shift - (b.top > draggedTop ? h : 0) });
+        });
+        // Its meal loses the row, and shows No Items if that was its only food.
+        if (dragged) shift += (others.length ? 0 : empty) - h;
+      });
+      return out;
+    };
+    /** Where it would land: the place whose gap starts nearest the top of the lifted row. */
+    const spotAt = (ghostTop: number, id: number, height: number): Drop | null => {
+      if (!slots.length) return null;
+      const y = ghostTop - el.getBoundingClientRect().top;
+      let best = slots[0];
+      for (const s of slots) if (Math.abs(s.y - y) < Math.abs(best.y - y)) best = s;
+      landY = best.y;
+      return { id, meal: best.meal, index: best.index, height };
     };
     const cleanup = () => {
       window.clearTimeout(timer);
       start = null;
       active = false;
+      slots = [];
+      landY = null;
     };
     const activate = () => {
       if (!start) return;
@@ -193,6 +193,7 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       navigator.vibrate?.(10);
       const r = start.row.getBoundingClientRect();
       start.offsetY = start.y - r.top;
+      slots = measure(entry.id!, r.height);
       ghost = start.row.cloneNode(true) as HTMLElement;
       ghost.removeAttribute('data-flip');
       ghost.classList.add('meal-drag-ghost');
@@ -202,6 +203,7 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       const same = entriesRef.current.filter((e) => e.meal === entry.meal && e.id !== entry.id).sort((a, b) => sortKey(a) - sortKey(b));
       const index = same.filter((e) => sortKey(e) < sortKey(entry)).length;
       current = null;
+      landY = slots.find((s) => s.meal === entry.meal && s.index === index)?.y ?? null;
       move({ id: entry.id!, meal: entry.meal, index, height: r.height });
     };
 
@@ -223,8 +225,9 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       e.preventDefault();
       // Not a swipe between tabs as well.
       e.stopPropagation();
-      if (ghost) ghost.style.top = `${t.clientY - start.offsetY}px`;
-      const spot = spotAt(t.clientY, start.id, current?.height ?? 52);
+      const top = t.clientY - start.offsetY;
+      if (ghost) ghost.style.top = `${top}px`;
+      const spot = spotAt(top, start.id, current?.height ?? 52);
       if (spot) move(spot);
       // Scroll when dragging near the top or bottom edge.
       if (t.clientY < 140) page.scrollTop -= 10;
@@ -237,11 +240,10 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
         ghost = null;
         suppressClick = true;
         window.setTimeout(() => (suppressClick = false), 400);
-        // Settle into the gap, then put the food there for real.
-        // Where the gap ends up, not where its card's slide has it this moment.
-        const gap = targets.current?.gap;
+        // Settle into the gap, then put the food there for real: where the gap ends up, not where
+        // its card's slide has it this moment.
         g.classList.add('is-dropping');
-        if (gap != null) g.style.top = `${el.getBoundingClientRect().top + gap}px`;
+        if (landY != null) g.style.top = `${el.getBoundingClientRect().top + landY}px`;
         window.setTimeout(() => {
           g.remove();
           dropRef.current(d);
