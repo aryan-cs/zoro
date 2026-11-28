@@ -39,7 +39,7 @@ function withUnit(v: number, unit: string) {
     const min = Math.round(v * 60);
     return `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`;
   }
-  const digits = u === 'kcal' ? 0 : 1;
+  const digits = u === 'kcal' || u === 'steps' ? 0 : 1;
   return `${v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${u}`.trim();
 }
 

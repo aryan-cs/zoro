@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ZoroDB, saveSettings, setDB } from './db';
 import {
+  addActivity,
   buildPlan,
+  dailySteps,
   dayTotals,
   exportAll,
   finishSession,
@@ -165,5 +167,19 @@ describe('store', () => {
     expect((await openSession(db))?.id).toBe(now);
     await finishSession(now);
     expect(await openSession(db)).toBeUndefined();
+  });
+});
+
+describe('daily steps for the History chart', () => {
+  it("adds walks you entered to Apple Health's count, day by day", async () => {
+    await saveMetric('steps', 6000, '2026-11-25', db);
+    await saveMetric('steps', 8000, '2026-11-26', db);
+    await addActivity({ date: '2026-11-26', kind: 'walk', minutes: 20 }, db);
+    await addActivity({ date: '2026-11-27', kind: 'stairs', floors: 10 }, db);
+    const days = await dailySteps(db);
+    expect(days.map((d) => d.date)).toEqual(['2026-11-25', '2026-11-26', '2026-11-27']);
+    expect(days[0].steps).toBe(6000);
+    expect(days[1].steps).toBeGreaterThan(8000);
+    expect(days[2].steps).toBe(160);
   });
 });

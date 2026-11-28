@@ -1,12 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Dialog, DialogButton, Page } from 'konsta/react';
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { addDays, averageSleep, carbTarget, chartDays, e1rm, estimateEnergy, formatMinutes, roundTo, sevenDayAverage, sumEntries, weeklyRate, weightTrend } from '../core/calc';
 import { saveSettings } from '../core/db';
 import { EXERCISES, TEMPLATES } from '../core/program';
 import { benchState } from '../core/progression';
-import { dailyIntake, dailyWater, deleteLiftEntry, liftEntries, loadHistory, metricsOf, saveLiftEntry, saveMetric, today, waterGoalOn } from '../core/store';
+import { dailyIntake, dailySteps, dailyWater, deleteLiftEntry, liftEntries, loadHistory, metricsOf, saveLiftEntry, saveMetric, today, waterGoalOn } from '../core/store';
 import { bestSetsByDay } from '../core/lifts';
 import type { LiftEntry, Settings } from '../core/types';
 import { hrMin } from '../core/say';
@@ -15,6 +15,7 @@ import { Hypnogram, STAGE_COLORS } from '../ui/Hypnogram';
 import { LineChart, type Series } from '../ui/LineChart';
 import { Bar, db, FITNESS, FitCard, FitStat, fmt, fmtLb, Header, LogBtn, Menu, NumberPrompt, NumField, RING_GRADIENT, RingSummary, Row, Section, Seg, useFitRow, useHoldInfo, useSettings, useToast, EmptyRow } from '../ui/kit';
 import { Sym } from '../ui/Sym';
+import { ActivitySheet, STEPS_ORANGE } from '../ui/ActivitySheet';
 import { Box, Boxes, ShowHidden } from '../ui/boxes';
 import { Pager } from '../ui/pager';
 import { useNav } from '../ui/nav';
@@ -96,6 +97,78 @@ const TRACKED: Record<string, string> = {
 };
 const LIFTS = Object.keys(TRACKED);
 const LIFT_KEY = 'zoro.history.lift';
+/** The Strength card's menu also has Steps, under the lifts. */
+const STEPS = 'steps';
+
+const STEPS_INFO: Record<string, string> = {
+  Today: 'Steps so far today: Apple Health’s count plus any walk, run or stairs you added. Tap + to add one.',
+  '7-Day Avg': 'Your daily average over the last seven days, counting days with steps.',
+  Goal: 'How many steps you’re aiming for each day. Tap it to change it.',
+};
+
+/** Steps by day over the chosen range, against your daily goal; + adds a walk, run or stairs. */
+function StepsCard({ title }: { title: ReactNode }) {
+  const settings = useSettings();
+  const toast = useToast();
+  const range = useContext(RangeContext);
+  const all = useLiveQuery(() => dailySteps(db), []);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const goal = settings.stepsTarget;
+  const now = today();
+  const shown = useMemo(() => (all ?? []).filter((d) => d.date >= rangeStart(range)), [all, range]);
+  const days = useMemo(() => chartDays(range, now, all?.[0]?.date), [all, range, now]);
+  const labels = useMemo(() => days.map(short), [days]);
+  const series = useMemo<Series[]>(
+    () =>
+      shown.length
+        ? [
+            { label: 'Steps', data: byDay(days, shown, (d) => d.steps), color: STEPS_ORANGE },
+            ...(goal ? [{ label: 'Goal', data: days.map(() => goal), color: 'rgba(255,255,255,0.3)' }] : []),
+          ]
+        : [],
+    [shown, days, goal],
+  );
+  const todays = all?.find((d) => d.date === now)?.steps ?? 0;
+  const week = (all ?? []).filter((d) => d.date < now && d.date >= addDays(now, -7));
+  const avg = week.length ? week.reduce((n, d) => n + d.steps, 0) / week.length : null;
+  return (
+    <>
+      <FitCard title={title} trailing={<LogBtn logged={false} what="a Walk, Run or Stairs" onClick={() => setAdding(true)} />}>
+        <StatGrid
+          color={STEPS_ORANGE}
+          info={STEPS_INFO}
+          items={[
+            ['Today', fmt(todays)],
+            ['7-Day Avg', avg === null ? null : fmt(Math.round(avg))],
+            ['Goal', goal ? fmt(goal) : null, undefined, () => setEditing(true)],
+          ]}
+        />
+        {goal ? <Bar value={todays} target={goal} color={STEPS_ORANGE} className="mt-4" /> : null}
+        <div className="fit-chart">
+          <LineChart labels={labels} series={series} unit=" steps" height={150} />
+        </div>
+      </FitCard>
+      {/* On the body: inside the sliding sections, a fixed sheet would sit in the section instead. */}
+      {createPortal(<ActivitySheet opened={adding} date={now} onClose={() => setAdding(false)} />, document.body)}
+      <NumberPrompt
+        opened={editing}
+        title="Steps Goal"
+        unit="steps"
+        initial={String(goal)}
+        min={500}
+        max={100000}
+        onCancel={() => setEditing(false)}
+        onSave={async (n) => {
+          const g = Math.round(n);
+          await saveSettings({ stepsTarget: g });
+          setEditing(false);
+          toast(`Goal set to ${fmt(g)} steps`);
+        }}
+      />
+    </>
+  );
+}
 
 function Lifts() {
   const nav = useNav();
@@ -110,7 +183,7 @@ function Lifts() {
   const [lift, setLift] = useState<string>(() => {
     try {
       const saved = localStorage.getItem(LIFT_KEY);
-      return saved && saved in TRACKED ? saved : 'bench';
+      return saved && (saved in TRACKED || saved === STEPS) ? saved : 'bench';
     } catch {
       return 'bench';
     }
@@ -150,6 +223,13 @@ function Lifts() {
     return Math.round(last.e1rm - base.e1rm);
   }, [points]);
 
+  const picker = (
+    <button type="button" className="lift-picker" onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())} aria-label={`Showing ${lift === STEPS ? 'Steps' : TRACKED[lift]}. Choose another`}>
+      {lift === STEPS ? 'Steps' : TRACKED[lift]}
+      <Sym name="chevron.up.chevron.down" size={13} />
+    </button>
+  );
+
   // The max your bench weights come from (it steps up as you finish 12-step blocks).
   const trainingMax = benchState(settings, history.filter((h) => !h.sample)).max;
   return (
@@ -157,18 +237,11 @@ function Lifts() {
       <div className="fit-stack">
         <Boxes page="history-lifts">
         <Box id="lift">
+        {lift === STEPS ? (
+          <StepsCard title={picker} />
+        ) : (
         <FitCard
-          title={
-            <button
-              type="button"
-              className="lift-picker"
-              onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}
-              aria-label={`Lift: ${TRACKED[lift]}. Choose another`}
-            >
-              {TRACKED[lift]}
-              <Sym name="chevron.up.chevron.down" size={13} />
-            </button>
-          }
+          title={picker}
           trailing={<LogBtn logged={!!todays} what={`Today’s ${TRACKED[lift]}`} onClick={() => setEntering(true)} />}
         >
           <StatGrid
@@ -193,6 +266,7 @@ function Lifts() {
             <LineChart labels={labels} series={series} unit=" lb" height={150} />
           </div>
         </FitCard>
+        )}
         </Box>
         </Boxes>
       </div>
@@ -230,8 +304,9 @@ function Lifts() {
       <Menu
         anchor={menu}
         onClose={() => setMenu(null)}
-        items={Object.entries(TRACKED).map(([id, name]) => ({
+        items={[...Object.entries(TRACKED), [STEPS, 'Steps']].map(([id, name]) => ({
           label: name,
+          group: id === STEPS,
           icon: id === lift ? <Sym name="checkmark" size={15} /> : undefined,
           onClick: () => {
             setLift(id);
@@ -979,7 +1054,7 @@ export function HistoryScreen({ initial }: { initial?: Tab }) {
             setTab(t);
           }}
           options={[
-            ['lifts', 'Lifts'],
+            ['lifts', 'Strength'],
             ['body', 'Body'],
             ['food', 'Food'],
             ['sleep', 'Sleep'],

@@ -160,6 +160,14 @@ export async function stepsOn(date: ISODate, db: ZoroDB = getDB()): Promise<{ he
   return { health, added, total: health + added, activities };
 }
 
+/** Every day with steps, oldest first: Apple Health's count plus what you added by hand. */
+export async function dailySteps(db: ZoroDB = getDB()): Promise<{ date: ISODate; steps: number }[]> {
+  const byDay = new Map<ISODate, number>();
+  for (const m of await db.metrics.where('type').equals('steps').toArray()) byDay.set(m.date, m.value);
+  for (const a of await db.activities.toArray()) byDay.set(a.date, (byDay.get(a.date) ?? 0) + a.steps);
+  return [...byDay].map(([date, steps]) => ({ date, steps })).filter((d) => d.steps > 0).sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export async function startSession(plan: WorkoutPlan, date: ISODate = today(), db: ZoroDB = getDB()): Promise<number> {
   const session: WorkoutSession = {
     date,
