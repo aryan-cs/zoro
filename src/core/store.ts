@@ -2,7 +2,7 @@ import { matchesWords, searchBuiltin } from './builtinFoods';
 import { addDays, scaleMacros, sumEntries, toISODate } from './calc';
 import { getDB, getSettings, saveSettings, TABLES, type ZoroDB } from './db';
 import { parseHealthImport, type DaySteps } from './sleep';
-import { TEMPLATES, templateFor, templateForWeekday, withExtras, workoutFor } from './program';
+import { TEMPLATES, keepDone, templateFor, templateForWeekday, withExtras, workoutFor } from './program';
 import { activitySteps } from './activity';
 import { planWorkout, type HistorySession, type WorkoutPlan } from './progression';
 import type {
@@ -93,10 +93,10 @@ export async function swapWorkout(date: ISODate, to: TemplateId | 'rest', db: Zo
 }
 
 /** Targets for a workout, computed from everything logged before it. */
-export async function buildPlan(templateId: TemplateId, date: ISODate = today(), db: ZoroDB = getDB(), excludeSessionId?: number, extras?: string[]): Promise<WorkoutPlan> {
+export async function buildPlan(templateId: TemplateId, date: ISODate = today(), db: ZoroDB = getDB(), excludeSessionId?: number, extras?: string[], done?: string[]): Promise<WorkoutPlan> {
   const settings = await getSettings(db);
   const history = (await loadHistory(db, 400)).filter((h) => h.sessionId !== excludeSessionId && h.date <= date);
-  return planWorkout({ template: withExtras(templateFor(templateId, settings.daysPerWeek), extras), settings, today: date, history });
+  return planWorkout({ template: keepDone(withExtras(templateFor(templateId, settings.daysPerWeek), extras), done), settings, today: date, history });
 }
 
 /**

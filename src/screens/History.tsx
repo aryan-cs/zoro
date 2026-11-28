@@ -92,7 +92,7 @@ const TRACKED: Record<string, string> = {
   barbellRow: 'Barbell Row',
   dbShoulderPress: 'Shoulder Press',
   hipThrust: 'Hip Thrust',
-  ezCurl: 'Curl',
+  dbCurl: 'Curl',
   cableCrunch: 'Cable Crunch',
 };
 const LIFTS = Object.keys(TRACKED);

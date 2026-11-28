@@ -52,11 +52,17 @@ export const EXERCISES: Record<string, ExerciseDef> = Object.fromEntries(
     ex('preacherCurl', 'Cable Preacher Curl', 'cable', 5, ['biceps'], { cue: 'Bench at the cable.' }),
     ex('bayesianCurl', 'Bayesian Curl', 'cable', 5, ['biceps'], { perSide: true }),
     ex('hammerCurl', 'Hammer Curl', 'dumbbell', 5, ['biceps', 'forearms']),
-    ex('ezCurl', 'EZ-Bar or Dumbbell Curl', 'barbell', 5, ['biceps']),
+    ex('ezCurl', 'EZ-Bar Curl', 'barbell', 5, ['biceps']),
+    // The bar versions' places in the plan: a dumbbell in each hand, so each wrist turns to its own
+    // angle instead of being fixed by the bar (easier on the wrists). Their first weights start at
+    // half the bar's in each hand.
+    ex('dbCurl', 'Dumbbell Curl', 'dumbbell', 5, ['biceps'], { from: { id: 'ezCurl', ratio: 0.5 } }),
     // Forearms
     ex('reverseCurl', 'Reverse Curl', 'barbell', 5, ['forearms']),
-    ex('wristCurl', 'Wrist Curl', 'barbell', 5, ['forearms'], { cue: 'Full stretch at the bottom.' }),
-    ex('reverseWristCurl', 'Reverse Wrist Curl', 'barbell', 5, ['forearms']),
+    ex('wristCurl', 'Barbell Wrist Curl', 'barbell', 5, ['forearms'], { cue: 'Full stretch at the bottom.' }),
+    ex('reverseWristCurl', 'Barbell Reverse Wrist Curl', 'barbell', 5, ['forearms']),
+    ex('dbWristCurl', 'Dumbbell Wrist Curl', 'dumbbell', 5, ['forearms'], { cue: 'Full stretch at the bottom.', from: { id: 'wristCurl', ratio: 0.5 } }),
+    ex('dbReverseWristCurl', 'Dumbbell Reverse Wrist Curl', 'dumbbell', 5, ['forearms'], { from: { id: 'reverseWristCurl', ratio: 0.5 } }),
     ex('deadHang', 'Dead Hang', 'bodyweight', 5, ['forearms', 'grip'], { timed: true }),
     // Legs
     ex('squat', 'Barbell Back Squat', 'barbell', 10, ['quads', 'glutes']),
@@ -152,6 +158,8 @@ export function stationOf(exerciseId: string): string {
  * - How hard: each exercise's guide says (core/guide.ts): isolation sets a rep or two short with
  *   the last to failure, big lifts a rep or two short (Robinson 2024, Refalo 2023 and 2024).
  * - Hamstrings: a seated leg curl (hips bent) grows them more than lying ones (Maeo 2021).
+ * - One exercise per slot, never "this or that": a bar and dumbbells don't share weights. Curls and
+ *   wrist curls use dumbbells, which leave each wrist free to find its own angle.
  * Five days wouldn't help while cutting: at the same weekly sets, how often you train doesn't
  * change growth (Schoenfeld 2019), and bench already comes three times a week. Up to six are
  * fine with you; a fifth day is where more sets would go on a lean bulk, when more help.
@@ -183,8 +191,8 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
       p('rdl', 3, 6, 10, 120),
       p('lateralRaise', 3, 12, 20, 75),
       p('cableCrunch', 3, 10, 15, 75),
-      p('wristCurl', 3, 12, 20, 60, { superset: 'barbell' }),
-      p('reverseWristCurl', 3, 12, 20, 60, { superset: 'barbell' }),
+      p('dbWristCurl', 3, 12, 20, 60, { superset: 'dumbbells' }),
+      p('dbReverseWristCurl', 3, 12, 20, 60, { superset: 'dumbbells' }),
     ],
   },
   upperB: {
@@ -224,10 +232,10 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
     exercises: [
       p('cableLateral', 3, 12, 20, 60, { superset: 'cable' }),
       p('pushdown', 3, 10, 15, 60, { superset: 'cable' }),
-      p('ezCurl', 3, 8, 12, 90),
+      p('dbCurl', 3, 8, 12, 90),
       p('inclineCurl', 3, 8, 12, 90),
-      p('wristCurl', 2, 12, 20, 45, { superset: 'barbell' }),
-      p('reverseWristCurl', 2, 12, 20, 45, { superset: 'barbell' }),
+      p('dbWristCurl', 2, 12, 20, 45, { superset: 'dumbbells' }),
+      p('dbReverseWristCurl', 2, 12, 20, 45, { superset: 'dumbbells' }),
     ],
   },
   pmCardio: {
@@ -320,6 +328,19 @@ export function prescriptionFor(exerciseId: string): PrescribedExercise {
 }
 
 /** A workout with exercises added to the end of it. */
+/**
+ * A workout started (or done) before an exercise took over from another keeps the one you did:
+ * its logged sets stay in their place instead of the new one starting beside them.
+ */
+export function keepDone(template: WorkoutTemplate, done: string[] | undefined): WorkoutTemplate {
+  if (!done?.length) return template;
+  const exercises = template.exercises.map((rx) => {
+    const from = EXERCISES[rx.exerciseId]?.from?.id;
+    return from && done.includes(from) && !done.includes(rx.exerciseId) ? { ...rx, exerciseId: from } : rx;
+  });
+  return { ...template, exercises };
+}
+
 export function withExtras(template: WorkoutTemplate, extras: string[] | undefined): WorkoutTemplate {
   const more = (extras ?? []).filter((id) => EXERCISES[id]);
   return more.length ? { ...template, exercises: [...template.exercises, ...more.map(prescriptionFor)] } : template;

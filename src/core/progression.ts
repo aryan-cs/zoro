@@ -66,6 +66,21 @@ function workingWeight(sets: SetLog[]): number {
   return best;
 }
 
+/**
+ * The first time at an exercise that took over from another (EXERCISES' `from`: a bar lift now done
+ * with dumbbells), its weight from that one's: the last time you did it, else its starting weight,
+ * times the ratio, rounded down to a weight you can load.
+ */
+function startFrom(def: ExerciseDef, history: HistorySession[], settings: Settings): { weight: number; note: string } | undefined {
+  if (!def.from || settings.startWeights[def.id] !== undefined) return undefined;
+  const before = sessionsFor(def.from.id, history).find((s) => !s.deload);
+  const w = before ? workingWeight(before.sets) : settings.startWeights[def.from.id];
+  if (!w) return undefined;
+  const step = weightStep(def);
+  const weight = Math.max(step, Math.floor((w * def.from.ratio) / step) * step);
+  return { weight, note: `First time: about half your ${EXERCISES[def.from.id].name} weight (${w} lb) in each hand.` };
+}
+
 /** Past sessions that included this exercise, newest first. */
 function sessionsFor(exerciseId: string, history: HistorySession[]): HistorySession[] {
   return history
@@ -307,8 +322,12 @@ export function planWorkout(args: {
       ({ exerciseId, sets, notes } = planned);
     } else {
       const def = EXERCISES[exerciseId];
-      const r = easeIn ? { ...rx, sets: Math.max(2, rx.sets - 1) } : rx;
-      ({ sets, notes } = planDouble(r, def, sessionsFor(exerciseId, history), template.id, settings, deload));
+      let r = easeIn ? { ...rx, sets: Math.max(2, rx.sets - 1) } : rx;
+      const own = sessionsFor(exerciseId, history);
+      const start = own.some((s) => !s.deload) ? undefined : startFrom(def, history, settings);
+      if (start) r = { ...r, startWeight: start.weight };
+      ({ sets, notes } = planDouble(r, def, own, template.id, settings, deload));
+      if (start && !deload) notes.unshift(start.note);
       if (easeIn && rx.sets > 2) notes.push('Week 1: one set fewer while you ease in.');
     }
     const def = EXERCISES[exerciseId];

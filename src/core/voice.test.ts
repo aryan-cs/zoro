@@ -75,7 +75,7 @@ describe('one set at a time', () => {
 
   it('only uses the last weight for the exercise it belongs to', () => {
     expect(parse('curls 8 reps', { ...ctx, lastWeight: 135 }).sets).toEqual([{ reps: 8 }]);
-    expect(parse('curls 8 reps', { ...ctx, lastWeight: 135, lastWeights: { ezCurl: 30 } }).sets).toEqual([{ reps: 8, weight: 30, weightFromLast: true }]);
+    expect(parse('curls 8 reps', { ...ctx, lastWeight: 135, lastWeights: { dbCurl: 30 } }).sets).toEqual([{ reps: 8, weight: 30, weightFromLast: true }]);
   });
 
   it('leaves the weight empty (and confidence low) when there is no last weight', () => {
@@ -222,7 +222,10 @@ describe('exercise names', () => {
     ['R.D.L. 3x8 at 185', 'rdl'],
     ['pull-ups 3 sets of 8', 'pullup'],
     ['chin ups 3 sets of 8', 'pullup'],
-    ['curls 3 by 12 at 30', 'ezCurl'],
+    ['curls 3 by 12 at 30', 'dbCurl'],
+    ['ez bar curls 3 by 12 at 60', 'ezCurl'],
+    ['wrist curls 15 at 25', 'dbWristCurl'],
+    ['reverse wrist curls 15 at 15', 'dbReverseWristCurl'],
     ['overhead extension 3 sets of 15 at 30', 'ohTricepsExt'],
     ['basian curls 12 at 20', 'bayesianCurl'],
     ['Beijing curls 12 at 20', 'bayesianCurl'],
@@ -334,7 +337,7 @@ describe('several exercises in one go', () => {
     const r = parse('3x10 at 35. Tricep extension. 3x12 at 25. Curls.');
     expect(r.groups.map((g) => [g.exerciseId, g.sets.length, g.sets[0].weight])).toEqual([
       ['ohTricepsExt', 3, 35],
-      ['ezCurl', 3, 25],
+      ['dbCurl', 3, 25],
     ]);
   });
 });

@@ -17,6 +17,11 @@ export interface ExerciseDef {
   /** For bodyweight moves, the logged weight is added load. */
   addedLoad?: boolean;
   cue?: string;
+  /**
+   * The exercise this one took over from in the plan (a bar lift now done with a dumbbell in each
+   * hand): the first time, its weight starts from that one's, times `ratio`.
+   */
+  from?: { id: string; ratio: number };
 }
 
 export type Scheme = 'double' | 'bench-heavy' | 'bench-volume' | 'bench-variation';

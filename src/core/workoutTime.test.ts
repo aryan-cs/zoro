@@ -53,7 +53,7 @@ describe('the week', () => {
 
   it('never pairs a muscle with itself', () => {
     // Wrist curls and reverse wrist curls are opposite sides of the forearm (flexors, extensors).
-    const side = (id: string) => (id === 'wristCurl' ? 'forearm flexors' : id === 'reverseWristCurl' ? 'forearm extensors' : EXERCISES[id].muscles[0]);
+    const side = (id: string) => (/^(db)?wristCurl$/i.test(id) ? 'forearm flexors' : /^(db)?reverseWristCurl$/i.test(id) ? 'forearm extensors' : EXERCISES[id].muscles[0]);
     for (const t of Object.values(TEMPLATES)) {
       const byLabel = new Map<string, string[]>();
       for (const e of t.exercises) if (e.superset) byLabel.set(e.superset, [...(byLabel.get(e.superset) ?? []), side(e.exerciseId)]);

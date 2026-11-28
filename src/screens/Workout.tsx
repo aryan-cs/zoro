@@ -498,10 +498,10 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     if (!session) return;
     // Targets come from history before this session, so logging sets here doesn't move them.
     // Anything logged that the plan no longer has (the program changed since) still shows, at the end.
-    void buildPlan(session.templateId, session.date, db, sessionId, session.extras)
+    void buildPlan(session.templateId, session.date, db, sessionId, session.extras, loggedIds)
       .then((p) => {
         const gone = loggedIds.filter((id) => !p.exercises.some((e) => e.exerciseId === id));
-        return gone.length ? buildPlan(session.templateId, session.date, db, sessionId, [...(session.extras ?? []), ...gone]) : p;
+        return gone.length ? buildPlan(session.templateId, session.date, db, sessionId, [...(session.extras ?? []), ...gone], loggedIds) : p;
       })
       .then(setPlan);
   }, [session?.templateId, session?.date, sessionId, settings.daysPerWeek, session?.extras?.join(), loggedIds.join()]);

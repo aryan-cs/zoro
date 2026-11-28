@@ -24,6 +24,8 @@ export interface LiftPoint {
 export const STANDS_IN: Record<string, { lift: string; ratio: number }> = {
   pausedBench: { lift: 'bench', ratio: 0.94 },
   closeGripBench: { lift: 'bench', ratio: 0.94 },
+  // EZ-bar curls before the dumbbell ones took their place: half the bar in each hand.
+  ezCurl: { lift: 'dbCurl', ratio: 0.5 },
 };
 
 type AnySet = { date: ISODate; exerciseId: string; weight: number; reps: number; manual?: boolean };

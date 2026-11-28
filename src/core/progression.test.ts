@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXERCISES, optionalForWeekday, TEMPLATES, templateForWeekday } from './program';
+import { EXERCISES, keepDone, optionalForWeekday, TEMPLATES, templateForWeekday } from './program';
 import { benchState, planBenchVariation, planBenchVolume, planDouble, planWorkout, type HistorySession } from './progression';
 import { DEFAULT_SETTINGS } from './settings';
 import type { PrescribedExercise, SetLog, Settings } from './types';
@@ -210,5 +210,36 @@ describe('next time, after a workout that adapted', () => {
     expect(up.sets.map((x) => x.reps)).toEqual([10, 10, 9, 8]);
     const lowered = session('2026-12-01', 'upperB', [['ezCurl', 50, 5], ['ezCurl', 45, 9], ['ezCurl', 45, 9], ['ezCurl', 45, 8]]);
     expect(planDouble(curl(), EXERCISES.ezCurl, [lowered], 'upperB', settings, false).sets[0].weight).toBe(45);
+  });
+});
+
+describe('one exercise per slot', () => {
+  it('has no "this or that" lifts, and curls and wrist curls use dumbbells', () => {
+    for (const t of Object.values(TEMPLATES)) for (const e of t.exercises) if (!EXERCISES[e.exerciseId].timed) expect(EXERCISES[e.exerciseId].name).not.toMatch(/ or /);
+    const ids = [...TEMPLATES.arms.exercises, ...TEMPLATES.lowerA.exercises].map((e) => e.exerciseId);
+    expect(ids).toEqual(expect.arrayContaining(['dbCurl', 'dbWristCurl', 'dbReverseWristCurl']));
+    expect(ids).not.toEqual(expect.arrayContaining(['ezCurl']));
+  });
+
+  it('starts a dumbbell version at half the bar in each hand', () => {
+    // Last EZ-bar curls at 50: dumbbell curls start at 25 a hand. Wrist curls never done, from the
+    // bar's starting weights (55 and 30): 25 and 15.
+    const s = { ...settings, startWeights: { wristCurl: 55, reverseWristCurl: 30 } };
+    const plan = planWorkout({ template: TEMPLATES.arms, settings: s, today: '2026-12-12', history: [session('2026-11-28', 'arms', [['ezCurl', 50, 8], ['ezCurl', 50, 8]])] });
+    const by = Object.fromEntries(plan.exercises.map((e) => [e.exerciseId, e]));
+    expect(by.dbCurl.sets[0].weight).toBe(25);
+    expect(by.dbCurl.notes[0]).toBe('First time: about half your EZ-Bar Curl weight (50 lb) in each hand.');
+    expect(by.dbWristCurl.sets[0].weight).toBe(25);
+    expect(by.dbReverseWristCurl.sets[0].weight).toBe(15);
+    // Once done, its own sets decide.
+    const later = planWorkout({ template: TEMPLATES.arms, settings: s, today: '2026-12-19', history: [session('2026-12-12', 'arms', [['dbCurl', 30, 12], ['dbCurl', 30, 12], ['dbCurl', 30, 12]])] });
+    expect(later.exercises.find((e) => e.exerciseId === 'dbCurl')!.sets[0].weight).toBe(35);
+  });
+
+  it('keeps the EZ-bar curl in a workout that already has it logged', () => {
+    const ids = keepDone(TEMPLATES.arms, ['ezCurl']).exercises.map((e) => e.exerciseId);
+    expect(ids).toContain('ezCurl');
+    expect(ids).not.toContain('dbCurl');
+    expect(keepDone(TEMPLATES.arms, ['ezCurl', 'dbCurl']).exercises.map((e) => e.exerciseId)).toContain('dbCurl');
   });
 });

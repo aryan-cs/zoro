@@ -50,6 +50,9 @@ export const VIDEO: Record<string, string> = {
   inclineCurl: 'incline-dumbbell-curl',
   hammerCurl: 'hammer-curl',
   ezCurl: 'ez-bar-curl',
+  dbCurl: 'dumbbell-biceps-curl',
+  // One arm at a time in RepCount's; the same movement as both at once.
+  dbWristCurl: 'dumbbell-wrist-curl',
   reverseCurl: 'reverse-curl',
   reverseWristCurl: 'reverse-wrist-curl',
   squat: 'squat',
@@ -267,6 +270,11 @@ export const GUIDE: Record<string, Guide> = {
     tips: ['Elbows at your sides. Curl up and lower under control.', 'No swinging: if you have to lean back, the weight is too heavy.'],
     effort: 'last',
   },
+  dbCurl: {
+    photo: 'dumbbell-bicep-curl',
+    tips: ['A dumbbell in each hand, palms forward, elbows at your sides. Curl both up together.', 'Lower all the way, no swinging: if you have to lean back, the weight is too heavy.'],
+    effort: 'last',
+  },
   reverseCurl: {
     photo: 'reverse-barbell-curl',
     tips: ['Palms facing down, hands about shoulder-width apart. Curl with your elbows at your sides.', 'Go lighter than a regular curl and keep your wrists straight.'],
@@ -280,6 +288,16 @@ export const GUIDE: Record<string, Guide> = {
   reverseWristCurl: {
     photo: 'palms-down-wrist-curl-over-a-bench',
     tips: ['Forearms supported, palms facing down, and a light weight.', 'Raise the backs of your hands as high as you can, then lower slowly.'],
+    effort: 'every',
+  },
+  dbWristCurl: {
+    photo: 'palms-up-dumbbell-wrist-curl-over-a-bench',
+    tips: ['A dumbbell in each hand, forearms on a bench or your thighs, palms up, wrists just past the edge.', 'Let the dumbbells roll down to your fingertips, then curl them back up with your wrists.'],
+    effort: 'every',
+  },
+  dbReverseWristCurl: {
+    photo: 'palms-down-dumbbell-wrist-curl-over-a-bench',
+    tips: ['A light dumbbell in each hand, forearms supported, palms facing down.', 'Raise the backs of your hands as high as you can, then lower slowly.'],
     effort: 'every',
   },
   deadHang: {
