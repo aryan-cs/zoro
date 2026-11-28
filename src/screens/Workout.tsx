@@ -260,9 +260,10 @@ function SetStep(props: {
       {running && <span className="step-rest-fill" style={{ width: `${clockPassed * 100}%` }} aria-hidden />}
       <div className="step-head">
         <h3 className="step-title">
-          {/* Always one line: a long name steps down in size instead of wrapping. */}
-          <FitText className="step-title-fit" min={12}>
-            {`${props.ex.name}, Set ${props.index + 1} of ${props.ex.sets.length}`}
+          {/* One line, or two for a long name (stepping down in size only past that): never under the tick. */}
+          <FitText className="step-title-fit" min={13} lines={2}>
+            {/* "Set 1 of 2" stays together when it wraps. */}
+            {`${props.ex.name}, ${`Set ${props.index + 1} of ${props.ex.sets.length}`.replace(/ /g, '\u00a0')}`}
           </FitText>
         </h3>
         {!props.readOnly && <button

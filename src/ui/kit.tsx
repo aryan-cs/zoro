@@ -890,18 +890,31 @@ export function useFitRow(ref: React.RefObject<HTMLElement | null>, key: unknown
   }, [ref, key, min]);
 }
 
-/** Text that steps its font size down (to `min`) when it would otherwise overflow its box. */
-export function FitText({ className, style, children, min = 12 }: { className?: string; style?: CSSProperties; children: ReactNode; min?: number }) {
+/**
+ * Text that steps its font size down (to `min`) when it would otherwise overflow its box. With
+ * `lines`, it wraps onto up to that many lines first, and only steps down past them. Watches its
+ * width, so it holds on any screen.
+ */
+export function FitText({ className, style, children, min = 12, lines = 1 }: { className?: string; style?: CSSProperties; children: ReactNode; min?: number; lines?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.fontSize = '';
-    let size = parseFloat(getComputedStyle(el).fontSize);
-    while (el.scrollWidth > el.clientWidth + 0.5 && size > min) el.style.fontSize = `${(size -= 1)}px`;
+    const fit = () => {
+      el.style.fontSize = '';
+      const css = getComputedStyle(el);
+      let size = parseFloat(css.fontSize);
+      const line = parseFloat(css.lineHeight) || size * 1.3;
+      const over = () => el.scrollWidth > el.clientWidth + 0.5 || (lines > 1 && el.scrollHeight > line * lines + 0.5);
+      while (over() && size > min) el.style.fontSize = `${(size -= 1)}px`;
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
   });
   return (
-    <div ref={ref} className={className} style={style}>
+    <div ref={ref} className={className} style={lines > 1 ? { ...style, whiteSpace: 'normal', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : style}>
       {children}
     </div>
   );
