@@ -83,6 +83,8 @@ describe('the phone with zoro-server', () => {
   let server: Map<string, ServerJob>;
   let env: QueueEnv & { isHidden: boolean; added: PhotoLog[]; done: PhotoJob[] };
   let started: number;
+  /** Sends that don't get through (the phone locked mid-upload), from the next one on. */
+  let failSends = 0;
   /** The server's runs, driven by the test. */
   async function serverRuns(n = 10) {
     for (let i = 0; i < n; i++)
@@ -97,6 +99,10 @@ describe('the phone with zoro-server', () => {
     started = 0;
     const rem: RemoteEnv = {
       start: async (job, img) => {
+        if (failSends > 0) {
+          failSends--;
+          throw new TypeError('Load failed');
+        }
         started++;
         const r = parsePhotoRequest({ id: crypto.randomUUID(), image: { mimeType: img.mimeType, data: img.data }, key: KEY, createdAt: job.createdAt, tzOffset: 0, read: job.read });
         if ('error' in r) throw new Error(r.error);
@@ -109,6 +115,7 @@ describe('the phone with zoro-server', () => {
       },
       forget: async (id) => void server.delete(id),
       pollMs: 2,
+      resendMs: 2,
       ...remote,
     };
     env = {
@@ -137,6 +144,7 @@ describe('the phone with zoro-server', () => {
 
   beforeEach(() => {
     db = new PhotoDB(`photos-${Math.random()}`);
+    failSends = 0;
   });
 
   it('sends a photo straight away, even with the phone locked, and logs it once the server is done', async () => {
@@ -166,6 +174,49 @@ describe('the phone with zoro-server', () => {
     expect(j).toMatchObject({ status: 'working', brand: 'Example Teriyaki' });
     await serverRuns();
     await until(id, (x) => x === undefined);
+  });
+
+  it('sends it again when the upload didn’t get through as the phone locked, instead of reading it on the phone', async () => {
+    const q = makeQueue();
+    env.isHidden = true;
+    failSends = 1;
+    const id = await q.add(image, 'data:thumb', '2026-11-20', 'dinner');
+    const j = await until(id, (x) => (x?.sends ?? 0) === 1);
+    expect(j).toMatchObject({ status: 'waiting' });
+    expect(j?.local).toBeFalsy();
+    expect(started).toBe(0);
+    // Back in the app: it goes to the server, which reads it.
+    env.isHidden = false;
+    void q.pump();
+    await until(id, (x) => !!x?.remote);
+    await serverRuns();
+    await until(id, (x) => x === undefined);
+    expect(env.added).toHaveLength(1);
+    expect(generated).toBe(1);
+  });
+
+  it('reads it on the phone when the server stays out of reach with the app open', async () => {
+    const q = makeQueue();
+    failSends = 99;
+    const id = await q.add(image, 'data:thumb', '2026-11-20');
+    await until(id, (j) => j === undefined);
+    expect(env.added).toHaveLength(1);
+    expect(started).toBe(0);
+  });
+
+  it('sends a photo tried again to the server, so it carries on with the phone locked', async () => {
+    generate = async () => {
+      throw new AiError('quota', 'quota');
+    };
+    const q = makeQueue({ start: async () => null });
+    const id = await q.add(image, 'data:thumb', '2026-11-20');
+    await until(id, (j) => j?.status === 'failed');
+    expect((await db.jobs.get(id))?.local).toBe(true);
+    await q.retry(id);
+    const j = await db.jobs.get(id);
+    expect(j?.local).toBeFalsy();
+    expect(j?.sends).toBe(0);
+    await q.remove(id);
   });
 
   it('reads it on the phone when the server can’t take it', async () => {

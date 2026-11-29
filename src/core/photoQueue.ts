@@ -42,6 +42,8 @@ export interface PhotoJob {
   remote?: string;
   /** Read on the phone only (the server couldn't take it, or gave it back). */
   local?: boolean;
+  /** Times sending it to the server failed to get through (the phone locked mid-upload, say). */
+  sends?: number;
 }
 
 /** The photo itself (base64 JPEG), kept apart from its row so lists stay light. */
@@ -67,6 +69,14 @@ export const MAX_TRIES = 5;
 export const STUCK_MS = 4 * 60_000;
 /** Queued for later, a photo tries again after 2, 10 and 30 minutes, then every hour until it works. */
 export const LATER_MIN = [2, 10, 30, 60];
+/**
+ * Sending a photo to the server that doesn't get through (the phone locked or lost signal
+ * mid-upload) is tried again whenever the app is back, so it still carries on there with the phone
+ * locked. Only after this many failures with the app open and online does the phone read it itself.
+ */
+export const SEND_TRIES = 3;
+/** How soon a send that didn't get through goes again while the app is open. */
+export const RESEND_MS = 3000;
 /** Failures worth waiting out: the free quota, a busy or unreachable Gemini, a hiccup. */
 const LATER_KINDS: PhotoErrorKind[] = ['quota', 'busy', 'network', 'other', 'server'];
 export const canWait = (job: Pick<PhotoJob, 'error'>) => !!job.error && LATER_KINDS.includes(job.error.kind);
@@ -89,7 +99,7 @@ export interface QueueEnv {
 
 /** Talking to zoro-server about photos. */
 export interface RemoteEnv {
-  /** Send a photo; its id there, or null if it couldn't take it. */
+  /** Send a photo: its id there, or null if it turned it away. Throws if it didn't get through. */
   start: (job: PhotoJob, image: JobImage) => Promise<string | null>;
   /** How it's going there ('unknown': it has no such photo); null when the server can't be reached. */
   check: (id: string) => Promise<PhotoState | 'unknown' | null>;
@@ -97,6 +107,8 @@ export interface RemoteEnv {
   forget: (id: string) => Promise<void>;
   /** How long to wait between checks. */
   pollMs?: number;
+  /** How soon a send that didn't get through goes again (RESEND_MS). */
+  resendMs?: number;
 }
 
 /** A failure in words for its row and sheet. */
@@ -142,9 +154,10 @@ export class PhotoQueue {
 
   /**
    * Hand a photo to zoro-server, if there is one and the photo isn't the phone's to read. Returns
-   * its id there; if the server can't take it, the phone reads it.
+   * its id there; null if the phone should read it (the server turned it away, or kept being out of
+   * reach with the app open); 'later' if the send didn't get through and goes again when it can.
    */
-  private async offload(id: number): Promise<string | null> {
+  private async offload(id: number): Promise<string | null | 'later'> {
     const remote = this.env.remote;
     const { db } = this.env;
     const job = await db.jobs.get(id);
@@ -152,12 +165,25 @@ export class PhotoQueue {
     if (job.remote) return job.remote;
     const image = await db.images.get(id);
     if (!image || !this.env.key()) return null;
-    const rid = await remote.start(job, image).catch(() => null);
+    let rid: string | null;
+    try {
+      rid = await remote.start(job, image);
+    } catch {
+      const now = await db.jobs.get(id);
+      if (!now) return null;
+      const sends = (now.sends ?? 0) + 1;
+      const give = sends >= SEND_TRIES && !this.env.hidden() && this.env.online();
+      await db.jobs.update(id, give ? { sends, local: true } : { sends, status: 'waiting' });
+      if (give) return null;
+      // With the app open, again in a moment; in the background, as soon as it's back.
+      if (!this.env.hidden()) setTimeout(() => void this.pump(), this.env.remote?.resendMs ?? RESEND_MS);
+      return 'later';
+    }
     if (!(await db.jobs.get(id))) {
       if (rid) void remote.forget(rid).catch(() => undefined);
       return null;
     }
-    await db.jobs.update(id, rid ? { remote: rid } : { local: true });
+    await db.jobs.update(id, rid ? { remote: rid, sends: 0 } : { local: true });
     return rid;
   }
 
@@ -238,9 +264,12 @@ export class PhotoQueue {
     });
   }
 
-  /** Try a photo again now, from the last step that finished (also one queued for later). */
+  /**
+   * Try a photo again now, from the last step that finished (also one queued for later). It goes
+   * to the server again, so it still carries on if you lock the phone.
+   */
   async retry(id: number): Promise<void> {
-    await this.env.db.jobs.update(id, { status: 'waiting', error: undefined, tries: 0, offline: false, retryAt: undefined, laterTries: undefined, remote: undefined, local: true });
+    await this.env.db.jobs.update(id, { status: 'waiting', error: undefined, tries: 0, offline: false, retryAt: undefined, laterTries: undefined, remote: undefined, local: undefined, sends: 0 });
     void this.pump();
   }
 
@@ -285,6 +314,7 @@ export class PhotoQueue {
     try {
       // On zoro-server (or sent there now, if it hasn't been): follow it there.
       const rid = this.env.remote && !job.local ? await this.offload(id) : null;
+      if (rid === 'later') return;
       if (rid) return await this.follow((await db.jobs.get(id)) ?? job, rid, run);
       await db.jobs.update(id, { status: 'working', step: job.read ? 'find' : 'read', offline: false, error: undefined });
       const key = this.env.key();

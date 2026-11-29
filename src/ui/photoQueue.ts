@@ -35,8 +35,10 @@ const server: RemoteEnv = {
     const id = crypto.randomUUID();
     const subscription = await pushSubscription().catch(() => undefined);
     const body = { id, image: { mimeType: image.mimeType, data: image.data }, key, createdAt: job.createdAt, tzOffset: new Date(job.createdAt).getTimezoneOffset(), read: job.read, subscription };
-    // Plain text, so it goes as one simple request (no preflight first).
+    // Plain text, so it goes as one simple request (no preflight first). A failed connection (the
+    // phone locked mid-upload) or a server error throws, so it's sent again; a 4xx turns it away.
     const res = await fetch(PHOTO_URL, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'text/plain' }, signal: AbortSignal.timeout(30_000) });
+    if (res.status >= 500) throw new Error(`zoro-server ${res.status}`);
     return res.ok ? id : null;
   },
   check: async (id) => {
