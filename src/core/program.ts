@@ -130,31 +130,31 @@ export function stationOf(exerciseId: string): string {
 }
 
 /**
- * The week, for a lean bulk that puts arm, forearm and chest size first (Nov 2026; the cut comes
- * later): five days of about an hour or less, warm-ups included (workoutTime.ts times them; the
- * tests keep them there). Mon heavy bench + back + arms, Tue legs + abs + forearms, Thu volume
- * bench + back + shoulders, Fri paused or close-grip bench + legs + arms, Sat chest + arms +
- * forearms, Sun and Wed rest (steps, an easy walk and posture work).
+ * The week, built to get there as fast as the research allows (Nov 2026): bench 225 by Dec 28,
+ * as much arm, forearm and chest as possible, and abs well before May on a cut of 0.7% of body
+ * weight a week through December, 1% after (targets.ts). Five lifting days of 60–75 minutes,
+ * warm-ups included (workoutTime.ts times them; the tests keep them there): Mon heavy bench +
+ * back + arms, Tue legs + abs + forearms, Thu volume bench + back + shoulders, Fri paused or
+ * close-grip bench + legs + arms + forearms, Sat light bench + chest + arms + forearms, and Wed and
+ * Sun a 30–45 minute incline walk with posture work.
  *
- * Measured first: the earlier plan's days were 23–31 sets one exercise at a time, about four
- * minutes a set, so 1.5–2 hours. Now:
- * - Weekly sets, counting each exercise for its main muscle: chest 19 (bench three days, plus
- *   dips Monday and high-to-low flies Thursday and Saturday for the lower chest, which for that
- *   part of the muscle is EMG evidence, not growth trials), biceps 17 (5 of them hammer curls,
- *   which also grow the brachioradialis on top of the forearm), triceps 15 (plus the dips and
- *   every press), forearms 12 (wrist curls both ways, twice a week), back 9, side delts 8, rear
- *   delts 2, quads 6, hamstrings 5, abs 3. Growth keeps rising with sets, each adding a little less
- *   (Pelland 2026, Schoenfeld 2017); ACSM's 2026 stand puts 10 or more a week where most of it
- *   is, with less from each set past 18–20, so the muscles you're growing sit at 12–20 and the rest
- *   near 10 or under. A surplus is when the extra sets pay off; on a cut fewer sets kept muscle as
- *   well (Roth 2023, Bickel 2011, Spiering 2021). Strength needs few sets (Pelland 2026).
+ * - Weekly sets, counting each exercise for its main muscle: chest about 25 (bench four days, dips
+ *   Monday, high-to-low flies Thursday and Saturday for the lower chest), biceps 21 (6 of them
+ *   hammer curls, which also grow the brachioradialis on top of the forearm), triceps 17 (plus the
+ *   dips and every press), forearms 16 (wrist curls both ways, three days), back 9, side delts 9,
+ *   rear delts 3, quads 6, hamstrings 5, abs 3. Growth keeps rising with sets, each adding a little
+ *   less (Pelland 2026, Schoenfeld 2017; 30+ weekly sets beat fewer for arms in trained men,
+ *   Schoenfeld 2019), so the muscles you're growing get 16–25 and the rest are kept up. In a
+ *   modest deficit, trained athletes still gained muscle and strength (Garthe 2011: 0.7% a week).
+ * - Bench four days a week: strength rises with how often you practice a lift as well as with sets
+ *   (Pelland 2026). The plan is in BENCH_STEPS below.
  * - Small lifts in pairs, but only two at the same station (the same cable stack, the same
  *   dumbbells, the same bar), done in rounds: a set of each, then the rest. Pairing saves about a
  *   third of the time with the same results (Zhang 2025, Iversen 2021); it isn't needed for the
  *   gains, so the big lifts (bench, squat, RDL, rows) stay one exercise at a time, holding one
  *   station. Pairs are never the same muscle twice.
- * - Rest: 3 minutes on bench and squats, 2 on the other big lifts, 75–90 seconds after an
- *   isolation set done alone, 60–75 between rounds of a pair or one side at a time (each muscle
+ * - Rest: 3 minutes on heavy bench and squats, 2 on the other big lifts, 75–90 seconds after an
+ *   isolation set done alone, 45–75 between rounds of a pair or one side at a time (each muscle
  *   rests while the other works). Over 60 seconds helps growth a little, with nothing more past 90
  *   (Singer 2024); 3 minutes beats 1 for bench strength (Schoenfeld 2016).
  * - How hard: each exercise's guide says (core/guide.ts): isolation sets a rep or two short with
@@ -164,9 +164,7 @@ export function stationOf(exerciseId: string): string {
  * - Hamstrings: a seated leg curl (hips bent) grows them more than lying ones (Maeo 2021).
  * - One exercise per slot, never "this or that": a bar and dumbbells don't share weights. Curls and
  *   wrist curls use dumbbells, which leave each wrist free to find its own angle.
- * The fifth day adds sets rather than spreading the same ones: at equal weekly sets, how often you
- * train doesn't change growth (Schoenfeld 2019). Up to six days are fine with you. With four days
- * a week (Settings), Saturday is offered as an optional extra.
+ * With four days a week (Settings), Saturday is offered as an optional extra.
  *
  * An exercise that shows up on two days keeps the same rep range, so its weights carry over.
  */
@@ -181,11 +179,11 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
       // Lower chest and triceps, after the pull-ups so your grip rests. Reps first (about 6 now),
       // then weight.
       p('dips', 3, 6, 12, 90),
-      p('ohTricepsExt', 3, 8, 12, 75, { superset: 'cable' }),
-      p('bayesianCurl', 3, 10, 15, 75, { superset: 'cable' }),
+      p('ohTricepsExt', 4, 8, 12, 75, { superset: 'cable' }),
+      p('bayesianCurl', 4, 10, 15, 75, { superset: 'cable' }),
       // The brachioradialis (the top of the forearm) and the brachialis under the biceps, which
       // wrist curls don't reach. Last, once your grip is done for the day.
-      p('hammerCurl', 2, 8, 12, 75),
+      p('hammerCurl', 3, 8, 12, 75),
     ],
   },
   lowerA: {
@@ -197,8 +195,8 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
       p('rdl', 3, 6, 10, 120),
       p('lateralRaise', 3, 12, 20, 75),
       p('cableCrunch', 3, 10, 15, 75),
-      p('dbWristCurl', 3, 12, 20, 60, { superset: 'dumbbells' }),
-      p('dbReverseWristCurl', 3, 12, 20, 60, { superset: 'dumbbells' }),
+      p('dbWristCurl', 4, 12, 20, 60, { superset: 'dumbbells' }),
+      p('dbReverseWristCurl', 4, 12, 20, 60, { superset: 'dumbbells' }),
     ],
   },
   upperB: {
@@ -208,11 +206,11 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
     exercises: [
       p('bench', 4, 3, 8, 180, { scheme: 'bench-volume' }),
       p('cableRow', 3, 8, 12, 120),
-      p('preacherCurl', 3, 8, 12, 75, { superset: 'cable' }),
-      p('pushdown', 3, 10, 15, 75, { superset: 'cable' }),
+      p('preacherCurl', 4, 8, 12, 75, { superset: 'cable' }),
+      p('pushdown', 4, 10, 15, 75, { superset: 'cable' }),
       p('cableFly', 2, 10, 15, 75), // lower chest, still at the cables
-      p('lateralRaise', 2, 12, 20, 60, { superset: 'dumbbells' }),
-      p('rearDeltFly', 2, 12, 20, 60, { superset: 'dumbbells' }),
+      p('lateralRaise', 3, 12, 20, 60, { superset: 'dumbbells' }),
+      p('rearDeltFly', 3, 12, 20, 60, { superset: 'dumbbells' }),
     ],
   },
   lowerB: {
@@ -229,32 +227,37 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
       // his leg, so the ball (or towel) curl for now; back to the seated one at the university gym.
       p('ballLegCurl', 2, 8, 15, 60),
       p('leaningOhExt', 3, 10, 15, 60), // one arm at a time: each rests while the other works
+      // Forearms a third day.
+      p('dbWristCurl', 2, 12, 20, 45, { superset: 'dumbbells-2' }),
+      p('dbReverseWristCurl', 2, 12, 20, 45, { superset: 'dumbbells-2' }),
     ],
   },
   arms: {
     id: 'arms',
     name: 'Chest, Arms, and Forearms',
-    short: 'Flies, arms, delts, forearms',
+    short: 'Light bench, flies, arms, forearms',
     exercises: [
+      // Bench's fourth day: light, for practice (see the bench plan).
+      p('bench', 3, 5, 5, 120, { scheme: 'bench-light' }),
       // The lower chest again (high-to-low flies), paired with triceps at the same cables.
       p('cableFly', 3, 10, 15, 75, { superset: 'cable' }),
       p('pushdown', 3, 10, 15, 75, { superset: 'cable' }),
       // Triceps at a long length (overhead) grow more (Maeo 2023); side delts for width.
       p('cableLateral', 3, 12, 20, 60, { superset: 'cable-2' }),
       p('ohTricepsExt', 3, 8, 12, 60, { superset: 'cable-2' }),
-      p('dbCurl', 3, 8, 12, 90),
+      p('dbCurl', 4, 8, 12, 90),
       p('inclineCurl', 3, 8, 12, 90),
-      p('dbWristCurl', 3, 12, 20, 45, { superset: 'dumbbells' }),
-      p('dbReverseWristCurl', 3, 12, 20, 45, { superset: 'dumbbells' }),
+      p('dbWristCurl', 2, 12, 20, 45, { superset: 'dumbbells' }),
+      p('dbReverseWristCurl', 2, 12, 20, 45, { superset: 'dumbbells' }),
     ],
   },
   pmCardio: {
     id: 'pmCardio',
     name: 'Walk and Posture',
-    short: 'Rest day, optional and easy',
+    short: 'Rest day: a long, easy walk',
     secondary: true,
     exercises: [
-      p('inclineWalk', 1, 1200, 1800, 0),
+      p('inclineWalk', 1, 1800, 2700, 0), // 30–45 minutes: more burned for the cut, easy on recovery
       p('hipFlexorStretch', 2, 45, 45, 15),
       p('thoracicExtension', 2, 10, 10, 30),
       p('doorwayChestStretch', 2, 30, 30, 15),
@@ -392,12 +395,16 @@ export interface BenchStep {
   heavy: BenchGroup[];
   volume?: BenchGroup[];
   variation?: { exerciseId: 'pausedBench' | 'closeGripBench'; groups: BenchGroup[] };
+  /** Saturday's light day (technique and practice); 3×5 at 68% when not given. */
+  light?: BenchGroup[];
   /** An easy week (deload or taper): it always counts as done. */
   easy?: boolean;
   /** Week 1: the first set is as many reps as you can (stop with one left); it sets the max. */
   calibrate?: boolean;
   /** Ends with a max attempt; the best set becomes the max for what follows. */
   test?: boolean;
+  /** A test day that ends with your bench goal, if it's above the last attempt. */
+  goalAttempt?: boolean;
   note?: string;
 }
 
@@ -408,68 +415,86 @@ const paused = (groups: BenchGroup[]) => ({ exerciseId: 'pausedBench' as const, 
 const close = (groups: BenchGroup[]) => ({ exerciseId: 'closeGripBench' as const, groups });
 
 /**
- * 27 weeks from about 195 to 225 (late November to the end of May), built from the research:
- * a heavy top set plus back-off sets (Androulakis-Korakakis 2021), heavier loads for strength
- * (Schoenfeld 2017), bench two or three times a week for practice and volume (Ralston 2018,
- * Grgic 2018) and RPE caps on singles (Helms 2018). Written for a slow cut that keeps strength
- * (Garthe 2011); on a surplus, bench tends to climb faster (Helms 2023).
- * Loads written for a 195 max (weeks 1–12) and a 210 max (weeks 13–27); they scale to yours.
+ * The bench plan, written as loads for a 195 max (block 1) and a 210 max (block 2); every load is a
+ * share of your current max, so it scales to yours.
+ *
+ * Block 1 (Nov 30 – Jan 2): five weeks to a test day on Monday, Dec 28, for 225 by the end of
+ * December. As aggressive as the research allows: bench four days a week (strength rises with
+ * frequency as well as sets, Pelland 2026; heavier loads for strength, Schoenfeld 2017), heavy
+ * singles worked up every Monday for practice at the weight that's tested (Androulakis-Korakakis
+ * 2021) with RPE caps (Helms 2018), and the last week lighter so the fatigue lifts before the test
+ * (a taper adds a little, Pritchard 2015).
+ * The goal attempt comes last on test day, after your max and a PR single.
+ * Block 2: from the tested max, 15 weeks toward the next test, about 7% higher.
  */
 export const BENCH_STEPS: BenchStep[] = [
-  // Block 1: find the real max, then build toward heavy singles.
+  // Block 1: find the real max, then peak for Dec 28.
   {
-    heavy: [A(1, 8, 165, 'As many as you can'), A(3, 5, 145, 'Back-off')],
-    volume: [A(4, 8, 125)],
-    variation: paused([A(3, 5, 125)]),
+    heavy: [A(1, 8, 165, 'As many as you can'), A(4, 4, 155, 'Back-off')],
+    volume: [A(5, 5, 140)],
+    variation: paused([A(4, 4, 135)]),
+    light: [A(4, 6, 125)],
     calibrate: true,
     note: 'First set: as many good reps as you can, stopping with one left. That sets your max.',
   },
-  { heavy: [A(1, 3, 155, 'Top set'), A(4, 5, 145, 'Back-off')], volume: [A(4, 8, 130)], variation: paused([A(3, 5, 130)]) },
-  { heavy: [A(1, 3, 160, 'Top set'), A(4, 5, 145, 'Back-off')], volume: [A(4, 8, 135)], variation: paused([A(3, 5, 135)]) },
-  { heavy: [A(1, 3, 165, 'Top set'), A(4, 5, 150, 'Back-off')], volume: [A(4, 7, 140)], variation: close([A(3, 6, 135)]) },
-  { heavy: [A(1, 3, 170, 'Top set'), A(4, 4, 155, 'Back-off')], volume: [A(4, 6, 145)], variation: close([A(3, 6, 140)]) },
-  { heavy: [A(3, 3, 145)], volume: [A(3, 5, 125)], easy: true, note: 'Easy week.' },
-  { heavy: [A(1, 1, 175, 'Top single'), A(3, 4, 155, 'Back-off')], volume: [A(4, 6, 145)], variation: paused([A(3, 4, 145)]) },
-  { heavy: [A(1, 1, 180, 'Top single'), A(3, 3, 165, 'Back-off')], volume: [A(4, 5, 150)], variation: paused([A(3, 3, 150)]) },
-  { heavy: [A(1, 1, 185, 'Top single'), A(3, 3, 165, 'Back-off')], volume: [A(4, 5, 155)], variation: close([A(3, 5, 145)]), note: 'Use the safety arms.' },
-  { heavy: [A(1, 1, 190, 'Top single'), A(3, 2, 170, 'Back-off')], volume: [A(3, 5, 155)], variation: close([A(3, 5, 150)]), note: 'Single: leave a rep in the tank.' },
-  { heavy: [A(1, 1, 175, 'Top single'), A(2, 3, 155, 'Back-off')], volume: [A(3, 3, 145)], easy: true, note: 'Light week before the test. Move the bar fast.' },
   {
-    heavy: [A(1, 5, 135, 'Warm-up'), A(1, 3, 155, 'Warm-up'), A(1, 1, 175, 'Warm-up'), A(1, 1, 190, 'Warm-up'), A(1, 1, 200, 'Warm-up'), A(1, 1, 210, 'Max attempt')],
-    volume: [A(3, 5, 0.7 * 195)],
-    variation: paused([A(3, 5, 0.65 * 195)]),
-    test: true,
-    note: 'Test day. Use the safety arms; go for the last single only if 200 moved well.',
+    heavy: [A(1, 1, 175, 'Top single'), A(5, 3, 160, 'Back-off')],
+    volume: [A(5, 4, 150)],
+    variation: paused([A(4, 3, 145)]),
+    light: [A(4, 5, 130)],
   },
-  // Block 2: from the tested max to 225.
+  {
+    heavy: [A(1, 1, 185, 'Top single'), A(4, 2, 170, 'Back-off')],
+    volume: [A(5, 3, 160)],
+    variation: close([A(4, 3, 150)]),
+    light: [A(3, 5, 130)],
+    note: 'Use the safety arms.',
+  },
+  {
+    heavy: [A(1, 1, 190, 'Single'), A(1, 1, 195, 'Top single'), A(3, 2, 170, 'Back-off')],
+    volume: [A(4, 2, 165)],
+    variation: paused([A(3, 2, 155)]),
+    light: [A(3, 3, 135)],
+    note: 'Leave a rep in the tank on both singles. Last hard week before the test.',
+  },
+  {
+    heavy: [A(1, 5, 115, 'Warm-up'), A(1, 3, 145, 'Warm-up'), A(1, 1, 170, 'Warm-up'), A(1, 1, 185, 'Opener'), A(1, 1, 195, 'Your max'), A(1, 1, 205, 'PR attempt')],
+    volume: [A(3, 3, 135)],
+    light: [A(3, 3, 125)],
+    test: true,
+    goalAttempt: true,
+    note: 'Test day. Use the safety arms, and take each attempt only if the last one moved fast. The goal attempt comes last.',
+  },
+  // Block 2: from the tested max, about 7% more.
   { heavy: [B(1, 3, 175, 'Top set'), B(4, 5, 155, 'Back-off')], volume: [B(4, 8, 140)], variation: paused([B(3, 5, 145)]) },
   { heavy: [B(1, 3, 180, 'Top set'), B(4, 5, 165, 'Back-off')], volume: [B(4, 7, 145)], variation: paused([B(3, 5, 150)]) },
   { heavy: [B(1, 3, 185, 'Top set'), B(4, 4, 170, 'Back-off')], volume: [B(4, 6, 150)], variation: close([B(3, 6, 145)]) },
   { heavy: [B(1, 2, 190, 'Top set'), B(4, 4, 170, 'Back-off')], volume: [B(4, 6, 155)], variation: close([B(3, 5, 155)]) },
   { heavy: [B(1, 1, 195, 'Top single'), B(3, 3, 180, 'Back-off')], volume: [B(4, 5, 165)], variation: close([B(3, 5, 165)]) },
-  { heavy: [B(3, 3, 155)], volume: [B(3, 5, 135)], easy: true, note: 'Easy week.' },
+  { heavy: [B(3, 3, 155)], volume: [B(3, 5, 135)], light: [B(2, 5, 135)], easy: true, note: 'Easy week.' },
   { heavy: [B(1, 1, 195, 'Top single'), B(3, 3, 180, 'Back-off')], volume: [B(4, 5, 165)], variation: paused([B(3, 4, 155)]) },
   { heavy: [B(1, 1, 200, 'Top single'), B(3, 3, 180, 'Back-off')], volume: [B(4, 4, 170)], variation: paused([B(3, 3, 165)]) },
   { heavy: [B(1, 1, 205, 'Top single'), B(3, 2, 185, 'Back-off')], volume: [B(3, 4, 175)], variation: close([B(3, 4, 165)]), note: 'Use the safety arms.' },
   { heavy: [B(1, 1, 210, 'Top single'), B(3, 2, 185, 'Back-off')], volume: [B(3, 4, 175)], variation: close([B(3, 4, 170)]), note: 'Single: leave a rep in the tank.' },
-  { heavy: [B(1, 1, 180, 'Top single'), B(2, 3, 155, 'Back-off')], volume: [B(3, 4, 145)], easy: true, note: 'Easy week.' },
+  { heavy: [B(1, 1, 180, 'Top single'), B(2, 3, 155, 'Back-off')], volume: [B(3, 4, 145)], light: [B(2, 5, 135)], easy: true, note: 'Easy week.' },
   { heavy: [B(1, 1, 205, 'Single'), B(1, 1, 215, 'Top single'), B(3, 2, 185, 'Back-off')], volume: [B(3, 4, 175)], variation: paused([B(3, 3, 165)]), note: 'Leave a rep in the tank on both singles.' },
   { heavy: [B(1, 1, 210, 'Single'), B(1, 1, 217.5, 'Top single'), B(2, 2, 190, 'Back-off')], volume: [B(3, 3, 180)], variation: close([B(2, 4, 170)]), note: 'Leave a rep in the tank on both singles.' },
-  { heavy: [B(1, 1, 200, 'Single'), B(2, 2, 180, 'Back-off')], volume: [B(3, 3, 155)], easy: true, note: 'Light week before the test. Move the bar fast.' },
+  { heavy: [B(1, 1, 200, 'Single'), B(2, 2, 180, 'Back-off')], volume: [B(3, 3, 155)], light: [B(2, 3, 140)], easy: true, note: 'Light week before the test. Move the bar fast.' },
   {
     heavy: [B(1, 5, 135, 'Warm-up'), B(1, 3, 165, 'Warm-up'), B(1, 1, 185, 'Warm-up'), B(1, 1, 200, 'Warm-up'), B(1, 1, 210, 'Warm-up'), B(1, 1, 225, 'Max attempt')],
+    light: [B(2, 3, 140)],
     test: true,
-    note: 'Test day: 225. Use the safety arms.',
+    note: 'Test day. Use the safety arms.',
   },
 ];
 /** After the last week, the plan carries on from here (block 2) with the newly tested max. */
-export const BENCH_REPEAT_FROM = 12;
+export const BENCH_REPEAT_FROM = 5;
 
 /**
- * Easy weeks (half the sets, lighter effort), lined up with the bench plan's: weeks 6, 12 (the
- * first test), 18 and 23 of the 27, then every sixth week after.
+ * Easy weeks (half the sets, lighter effort), lined up with the bench plan's: week 6 (after the
+ * December test), then block 2's easy weeks (12 and 17), then every sixth week after.
  */
-export const DELOAD_WEEKS = [6, 12, 18, 23];
+export const DELOAD_WEEKS = [6, 12, 17];
 
 /**
  * How far through the day's workouts you are, 0–100: each workout counts the share of its

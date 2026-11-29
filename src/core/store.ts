@@ -352,6 +352,8 @@ export interface InboxReplace {
 export interface InboxSettings {
   kind: 'settings';
   settings: Partial<Pick<Settings, 'phase' | 'targetRate' | 'daysPerWeek' | 'goalMetric'>>;
+  /** Not before this day: until then the file waits in the inbox (say, a faster cut after a test day). */
+  from?: ISODate;
 }
 
 /** The settings an inbox file may change, checked, or null if any is off. */
@@ -377,7 +379,9 @@ export async function applyInboxItem(id: string, item: unknown, db: ZoroDB = get
   const st = item as InboxSettings;
   if (st?.kind === 'settings') {
     const patch = inboxSettingsPatch(st.settings);
-    if (!patch) throw new Error('Not an inbox item.');
+    if (!patch || (st.from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(st.from))) throw new Error('Not an inbox item.');
+    // Thrown, so the file stays in the inbox until its day.
+    if (st.from && today() < st.from) throw new Error('Not yet.');
     const done = (await getSettings(db)).inboxApplied ?? [];
     if (done.includes(id)) return false;
     await saveSettings({ ...patch, inboxApplied: [...done, id].slice(-20) }, db);

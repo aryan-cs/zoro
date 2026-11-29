@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISES, keepDone, optionalForWeekday, setWords, TEMPLATES, templateForWeekday } from './program';
-import { benchState, planBenchVariation, planBenchVolume, planDouble, planWorkout, type HistorySession } from './progression';
+import { benchState, planBenchHeavy, planBenchLight, planBenchVariation, planBenchVolume, planDouble, planWorkout, type HistorySession } from './progression';
 import { DEFAULT_SETTINGS } from './settings';
 import type { PrescribedExercise, SetLog, Settings } from './types';
 
@@ -94,54 +94,77 @@ describe('double progression', () => {
 describe('bench plan', () => {
   const sets = (n: number, w: number, r: number, t = r) => Array.from({ length: n }, () => ['bench', w, r, t] as [string, number, number, number]);
 
-  it('opens with an as-many-as-you-can set at 165 for a 195 max, then 3×5 at 145', () => {
+  it('opens with an as-many-as-you-can set at 165 for a 195 max, then 4×4 at 155', () => {
     const plan = planWorkout({ template: TEMPLATES.upperA, settings, today: '2026-11-30', history: [] });
     const bench = plan.exercises.find((e) => e.exerciseId === 'bench')!;
     expect(plan.benchStep).toBe(0);
-    expect(bench.sets.map((x) => [x.weight, x.reps])).toEqual([[165, 8], [145, 5], [145, 5], [145, 5]]);
+    expect(bench.sets.map((x) => [x.weight, x.reps])).toEqual([[165, 8], [155, 4], [155, 4], [155, 4], [155, 4]]);
     expect(bench.sets[0].label).toBe('As many as you can');
   });
 
   it('sets the max from week 1’s first set, counting the rep left in reserve', () => {
-    const wk1 = session('2026-11-30', 'upperA', [['bench', 165, 10, 8], ...sets(3, 145, 5)], { benchStep: 0 });
+    const wk1 = session('2026-11-30', 'upperA', [['bench', 165, 10, 8], ...sets(4, 155, 4)], { benchStep: 0 });
     const st = benchState(settings, [wk1]);
     expect(st).toEqual({ step: 1, max: 225 }); // 165 × (1 + 11/30) = 225.5
     const plan = planWorkout({ template: TEMPLATES.upperA, settings, today: '2026-12-07', history: [wk1] });
-    expect(plan.exercises.find((e) => e.exerciseId === 'bench')!.sets[0]).toMatchObject({ weight: 180, reps: 3, label: 'Top set' });
+    expect(plan.exercises.find((e) => e.exerciseId === 'bench')!.sets.slice(0, 2)).toMatchObject([
+      { weight: 200, reps: 1, label: 'Top single' },
+      { weight: 185, reps: 3, label: 'Back-off' },
+    ]);
   });
 
+  // 165 × 8 in week 1 sets a 210 max: week 2 is a single at 190, then 5×3 at 170.
+  const wk1 = () => session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(4, 155, 4)], { benchStep: 0 });
+
   it('moves on with at most one set short, and repeats the week with two', () => {
-    const wk1 = session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(3, 145, 5)], { benchStep: 0 });
-    const ok = session('2026-12-07', 'upperA', [...sets(1, 155, 3), ...sets(3, 145, 5), ['bench', 145, 4, 5]], { benchStep: 1 });
-    expect(benchState(settings, [wk1, ok]).step).toBe(2);
-    const rough = session('2026-12-07', 'upperA', [...sets(1, 155, 3), ...sets(2, 145, 5), ['bench', 145, 4, 5], ['bench', 145, 3, 5]], { benchStep: 1 });
-    expect(benchState(settings, [wk1, rough]).step).toBe(1);
+    const w = wk1();
+    const ok = session('2026-12-07', 'upperA', [['bench', 190, 1, 1], ...sets(4, 170, 3), ['bench', 170, 2, 3]], { benchStep: 1 });
+    expect(benchState(settings, [w, ok]).step).toBe(2);
+    const rough = session('2026-12-07', 'upperA', [['bench', 190, 1, 1], ...sets(3, 170, 3), ['bench', 170, 2, 3], ['bench', 170, 2, 3]], { benchStep: 1 });
+    expect(benchState(settings, [w, rough]).step).toBe(1);
   });
 
   it('doesn’t repeat the week for reps missed at a weight raised past the plan mid-workout', () => {
-    // Week 2 from a 210 max plans 165 × 3, then 155 × 5. An easy top set raised the back-offs to 175.
-    const wk1 = session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(3, 145, 5)], { benchStep: 0 });
-    const raised = session('2026-12-07', 'upperA', [['bench', 165, 6, 3], ['bench', 175, 5, 5], ['bench', 175, 5, 5], ['bench', 175, 4, 5], ['bench', 175, 3, 5]], { benchStep: 1 });
-    expect(benchState(settings, [wk1, raised]).step).toBe(2);
+    const w = wk1();
+    const raised = session('2026-12-07', 'upperA', [['bench', 190, 1, 1], ['bench', 180, 3, 3], ['bench', 180, 3, 3], ['bench', 180, 2, 3], ['bench', 180, 2, 3], ['bench', 180, 3, 3]], { benchStep: 1 });
+    expect(benchState(settings, [w, raised]).step).toBe(2);
     // The same misses at the planned weight still repeat it.
-    const missed = session('2026-12-07', 'upperA', [['bench', 165, 3, 3], ['bench', 155, 5, 5], ['bench', 155, 5, 5], ['bench', 155, 4, 5], ['bench', 155, 3, 5]], { benchStep: 1 });
-    expect(benchState(settings, [wk1, missed]).step).toBe(1);
+    const missed = session('2026-12-07', 'upperA', [['bench', 190, 1, 1], ['bench', 170, 3, 3], ['bench', 170, 3, 3], ['bench', 170, 2, 3], ['bench', 170, 2, 3], ['bench', 170, 3, 3]], { benchStep: 1 });
+    expect(benchState(settings, [w, missed]).step).toBe(1);
   });
 
-  it('raises the max to the test day’s best and carries on into block 2', () => {
-    const history: HistorySession[] = [session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(3, 145, 5)], { benchStep: 0 })];
-    for (let step = 1; step <= 10; step++) history.push(session(`2026-12-${String(step + 1).padStart(2, '0')}`, 'upperA', sets(6, 150, 5), { benchStep: step }));
-    history.push(session('2027-02-15', 'upperA', [['bench', 200, 1, 1], ['bench', 212.5, 1, 1]], { benchStep: 11 }));
-    expect(benchState(settings, history)).toEqual({ step: 12, max: 215 });
+  it('tests on Dec 28 for the goal, then raises the max to the best and carries on into block 2', () => {
+    const history: HistorySession[] = [wk1()];
+    for (let step = 1; step <= 3; step++) history.push(session(`2026-12-${String(step * 7).padStart(2, '0')}`, 'upperA', sets(6, 150, 5), { benchStep: step }));
+    // Week 5 is the test, on Monday, Dec 28: your max, a PR single, then the goal.
+    const test = planWorkout({ template: TEMPLATES.upperA, settings: { ...settings, benchGoal: 225 }, today: '2026-12-28', history });
+    expect(test.benchStep).toBe(4);
+    expect(test.exercises.find((e) => e.exerciseId === 'bench')!.sets.slice(-3).map((x) => [x.weight, x.label])).toEqual([
+      [210, 'Your max'],
+      [220, 'PR attempt'],
+      [225, 'Goal attempt'],
+    ]);
+    history.push(session('2026-12-28', 'upperA', [['bench', 210, 1, 1], ['bench', 220, 1, 1], ['bench', 225, 1, 1]], { benchStep: 4 }));
+    expect(benchState(settings, history)).toEqual({ step: 5, max: 225 });
   });
 
-  it('keeps the volume and variation days on the same week as the heavy day', () => {
-    const wk1 = session('2026-11-30', 'upperA', [['bench', 165, 8, 8], ...sets(3, 145, 5)], { benchStep: 0 });
-    expect(planBenchVolume(0, 195, false).sets.map((x) => [x.weight, x.reps])).toEqual([[125, 8], [125, 8], [125, 8], [125, 8]]);
+  it('leaves the goal off a test day whose PR attempt already reaches it', () => {
+    const sets5 = planBenchHeavy(4, 215, false, 225).sets;
+    expect(sets5.at(-1)).toMatchObject({ weight: 225, label: 'PR attempt' });
+  });
+
+  it('keeps the volume, variation and light days on the same week as the heavy day', () => {
+    const w = wk1();
+    expect(planBenchVolume(0, 195, false).sets.map((x) => [x.weight, x.reps])).toEqual([[140, 5], [140, 5], [140, 5], [140, 5], [140, 5]]);
     expect(planBenchVariation(0, 195, false)?.exerciseId).toBe('pausedBench');
-    // The easy week has no variation day.
-    expect(planBenchVariation(5, 195, false)).toBeNull();
-    expect(benchState(settings, [wk1]).step).toBe(1);
+    expect(planBenchLight(0, 195, false).sets.map((x) => [x.weight, x.reps])).toEqual([[125, 6], [125, 6], [125, 6], [125, 6]]);
+    // The test week has no variation day.
+    expect(planBenchVariation(4, 195, false)).toBeNull();
+    expect(benchState(settings, [w]).step).toBe(1);
+  });
+
+  it('benches four days, Saturday light', () => {
+    expect(TEMPLATES.arms.exercises[0]).toMatchObject({ exerciseId: 'bench', scheme: 'bench-light' });
   });
 
   it('goes light in a program easy week without using up a bench week', () => {
@@ -232,7 +255,7 @@ describe('one exercise per slot', () => {
     expect(by.dbWristCurl.sets[0].weight).toBe(25);
     expect(by.dbReverseWristCurl.sets[0].weight).toBe(15);
     // Once done, its own sets decide.
-    const later = planWorkout({ template: TEMPLATES.arms, settings: s, today: '2026-12-19', history: [session('2026-12-12', 'arms', [['dbCurl', 30, 12], ['dbCurl', 30, 12], ['dbCurl', 30, 12]])] });
+    const later = planWorkout({ template: TEMPLATES.arms, settings: s, today: '2026-12-19', history: [session('2026-12-12', 'arms', [['dbCurl', 30, 12], ['dbCurl', 30, 12], ['dbCurl', 30, 12], ['dbCurl', 30, 12]])] });
     expect(later.exercises.find((e) => e.exerciseId === 'dbCurl')!.sets[0].weight).toBe(35);
   });
 

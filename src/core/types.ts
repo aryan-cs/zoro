@@ -26,7 +26,7 @@ export interface ExerciseDef {
   from?: { id: string; ratio: number };
 }
 
-export type Scheme = 'double' | 'bench-heavy' | 'bench-volume' | 'bench-variation';
+export type Scheme = 'double' | 'bench-heavy' | 'bench-volume' | 'bench-variation' | 'bench-light';
 
 export interface PrescribedExercise {
   exerciseId: string;

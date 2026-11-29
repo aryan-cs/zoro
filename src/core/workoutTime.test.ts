@@ -22,8 +22,8 @@ describe('how long a workout takes', () => {
     expect(Math.abs(real - 63)).toBeLessThanOrEqual(5);
   });
 
-  it('keeps every training day within about an hour, warm-ups included', () => {
-    for (const id of [...MAIN, 'arms'] as TemplateId[]) expect(minutes(id), id).toBeLessThanOrEqual(60);
+  it('keeps every training day within an hour and a quarter, warm-ups included', () => {
+    for (const id of [...MAIN, 'arms'] as TemplateId[]) expect(minutes(id), id).toBeLessThanOrEqual(75);
   });
 
   it('does supersets in rounds: a set of each, then the rest', () => {
@@ -60,16 +60,14 @@ describe('the week', () => {
     }
   });
 
-  it('gives each goal muscle its weekly sets on a lean bulk (five days; direct sets)', () => {
+  it('gives each goal muscle its weekly sets (five days; direct sets)', () => {
     const weekly: Record<string, number> = {};
     for (const id of [...MAIN, 'arms'] as TemplateId[]) for (const e of plan(id).exercises) for (const m of EXERCISES[e.exerciseId].muscles.slice(0, 1)) weekly[m] = (weekly[m] ?? 0) + e.sets.length;
-    // Arms, forearms and chest first: 12–20 a week, where more sets still add growth.
-    expect(weekly.chest).toBeGreaterThanOrEqual(18);
-    expect(weekly.chest).toBeLessThanOrEqual(20);
-    expect(weekly.biceps).toBeGreaterThanOrEqual(15);
-    expect(weekly.triceps).toBeGreaterThanOrEqual(15);
-    expect(weekly.forearms).toBeGreaterThanOrEqual(12);
-    for (const m of ['chest', 'biceps', 'triceps', 'forearms']) expect(weekly[m], m).toBeLessThanOrEqual(20);
+    // Arms, forearms and chest first: 16 or more a week, as aggressive as recovery allows.
+    expect(weekly.chest).toBeGreaterThanOrEqual(20);
+    expect(weekly.biceps).toBeGreaterThanOrEqual(20);
+    expect(weekly.triceps).toBeGreaterThanOrEqual(16);
+    expect(weekly.forearms).toBeGreaterThanOrEqual(16);
     // The rest kept up.
     expect(weekly.back).toBeGreaterThanOrEqual(8);
     expect(weekly['side delts']).toBeGreaterThanOrEqual(6);

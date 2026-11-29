@@ -196,6 +196,11 @@ describe('store', () => {
     await expect(applyInboxItem('x.json', { kind: 'settings', settings: { name: 'X' } }, db)).rejects.toThrow();
     await expect(applyInboxItem('y.json', { kind: 'settings', settings: { phase: 'bulk', targetRate: -1 } }, db)).rejects.toThrow();
     await expect(applyInboxItem('z.json', { kind: 'settings', settings: { daysPerWeek: 7 } }, db)).rejects.toThrow();
+    // One for a later day waits (stays in the inbox) until then.
+    const later = { kind: 'settings', settings: { phase: 'cut', targetRate: -1.9 }, from: '2999-01-04' };
+    await expect(applyInboxItem('later.json', later, db)).rejects.toThrow('Not yet.');
+    expect(await applyInboxItem('due.json', { ...later, from: today() }, db)).toBe(true);
+    expect(await getSettings(db)).toMatchObject({ phase: 'cut', targetRate: -1.9 });
   });
 
   it('ties an unfinished workout to its own day', async () => {

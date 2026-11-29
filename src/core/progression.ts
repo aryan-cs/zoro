@@ -243,7 +243,7 @@ const loadSets = (groups: BenchGroup[], max: number, scale = 1): SetTarget[] =>
   groups.flatMap((g) => Array.from({ length: Math.max(1, Math.round(g.sets * scale)) }, () => ({ weight: roundTo(max * g.pct, 5), reps: g.reps, label: g.label })));
 
 /** The heavy day: the week's top set (or single) and back-off sets. */
-export function planBenchHeavy(step: number, max: number, deload: boolean): { sets: SetTarget[]; notes: string[]; countsAsStep: boolean } {
+export function planBenchHeavy(step: number, max: number, deload: boolean, goal = 225): { sets: SetTarget[]; notes: string[]; countsAsStep: boolean } {
   const def = BENCH_STEPS[step];
   if (deload && !def.easy && !def.test && !def.calibrate) {
     return {
@@ -257,6 +257,8 @@ export function planBenchHeavy(step: number, max: number, deload: boolean): { se
   // Singles are worked up to, never past your max until a test day (RPE caps, Helms 2018): one
   // planned above it would have you leave a rep in the tank on a weight you've never lifted.
   const sets = loadSets(def.heavy, max).map((x) => (x.reps === 1 && /single/i.test(x.label ?? '') && !def.test ? { ...x, weight: Math.min(x.weight ?? 0, Math.floor(max / 5) * 5) } : x));
+  // A test day for your goal ends with it, when it's past the last attempt.
+  if (def.goalAttempt && goal > (sets.at(-1)?.weight ?? 0)) sets.push({ weight: goal, reps: 1, label: 'Goal attempt' });
   if (!def.test && sets.some((x) => x.reps === 1 && /single/i.test(x.label ?? ''))) notes.push('Work up to the single in small jumps. If it moves slowly, stop there and log that weight.');
   if (!def.easy && !def.test && !def.calibrate) notes.push('Miss reps on two or more sets and this week repeats.');
   return { sets, notes, countsAsStep: true };
@@ -268,6 +270,14 @@ export function planBenchVolume(step: number, max: number, deload: boolean): { s
   const groups = def.volume ?? [{ sets: 3, reps: 5, pct: 0.65 }];
   const light = deload && !def.easy;
   return { sets: loadSets(groups, max, light ? 0.5 : 1), notes: light ? ['Easy week: half the sets.'] : [] };
+}
+
+/** Saturday's light day: practice at a moderate weight, the same week as the last heavy day. */
+export function planBenchLight(step: number, max: number, deload: boolean): { sets: SetTarget[]; notes: string[] } {
+  const def = BENCH_STEPS[step];
+  const groups = def.light ?? [{ sets: 3, reps: 5, pct: 0.68 }];
+  const light = deload && !def.easy;
+  return { sets: loadSets(groups, max, light ? 0.5 : 1), notes: ['Light: fast, clean reps for practice, nowhere near failure.'] };
 }
 
 /** The variation day (paused or close-grip), or nothing in an easy week. */
@@ -302,8 +312,6 @@ export function planWorkout(args: {
   const deload = week.deload;
   let benchStep: number | undefined;
   const bench = benchState(settings, history);
-  // Week 1 eases in: one set fewer on everything but bench.
-  const easeIn = week.week === 1 && !deload;
 
   const exercises: ExercisePlan[] = [];
   for (const rx of template.exercises) {
@@ -311,24 +319,25 @@ export function planWorkout(args: {
     let sets: SetTarget[];
     let notes: string[];
     if (rx.scheme === 'bench-heavy') {
-      const planned = planBenchHeavy(bench.step, bench.max, deload);
+      const planned = planBenchHeavy(bench.step, bench.max, deload, settings.benchGoal ?? 225);
       ({ sets, notes } = planned);
       benchStep = planned.countsAsStep ? bench.step : undefined;
     } else if (rx.scheme === 'bench-volume') {
       ({ sets, notes } = planBenchVolume(benchWeekFor(today, history, bench), bench.max, deload));
+    } else if (rx.scheme === 'bench-light') {
+      ({ sets, notes } = planBenchLight(benchWeekFor(today, history, bench), bench.max, deload));
     } else if (rx.scheme === 'bench-variation') {
       const planned = planBenchVariation(benchWeekFor(today, history, bench), bench.max, deload);
       if (!planned) continue; // an easy week: no variation day
       ({ exerciseId, sets, notes } = planned);
     } else {
       const def = EXERCISES[exerciseId];
-      let r = easeIn ? { ...rx, sets: Math.max(2, rx.sets - 1) } : rx;
+      let r = rx;
       const own = sessionsFor(exerciseId, history);
       const start = own.some((s) => !s.deload) ? undefined : startFrom(def, history, settings);
       if (start) r = { ...r, startWeight: start.weight };
       ({ sets, notes } = planDouble(r, def, own, template.id, settings, deload));
       if (start && !deload) notes.unshift(start.note);
-      if (easeIn && rx.sets > 2) notes.push('Week 1: one set fewer while you ease in.');
     }
     const def = EXERCISES[exerciseId];
     if (def.cue) notes.push(def.cue);

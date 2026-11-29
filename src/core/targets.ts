@@ -13,7 +13,9 @@ import type { Phase, Settings, TargetKey } from './types';
  *   within 25% of the formula.
  * - Goal: ±3,500 kcal per lb of weekly change, spread over the week. Default rates: cut 0.5% of
  *   body weight a week (Garthe 2011, Helms 2014), lean bulk 0.25% (Iraki 2019): a bigger surplus
- *   mostly adds fat, not muscle (Helms 2023, trained lifters, 5% vs 15% over maintenance).
+ *   mostly adds fat, not muscle (Helms 2023, trained lifters, 5% vs 15% over maintenance). The
+ *   fastest cut that still builds muscle is about 0.7–1% a week (Garthe 2011: at 0.7%, athletes
+ *   gained muscle and strength; Helms 2014: 0.5–1%).
  *   Floors 1,500 kcal (men) and 1,200 (women), and 25 kcal per kg of fat-free mass after training (low energy
  *   availability, IOC 2023).
  * - Protein on a cut: 2.7 g per kg of fat-free mass, 3.0 under 12% body fat (Helms 2014; ISSN
