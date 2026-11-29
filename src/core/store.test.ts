@@ -183,6 +183,21 @@ describe('store', () => {
     await expect(applyInboxItem('bad.json', { ...order, food: { kind: 'note' } }, db)).rejects.toThrow();
   });
 
+  it('switches your phase from the inbox, once, and only the settings it may change', async () => {
+    await saveSettings({ phase: 'cut', targetRate: -0.8, daysPerWeek: 4 }, db);
+    const bulk = { kind: 'settings', settings: { phase: 'bulk', targetRate: 0.5, daysPerWeek: 5 } };
+    expect(await applyInboxItem('bulk.json', bulk, db)).toBe(true);
+    expect(await getSettings(db)).toMatchObject({ phase: 'bulk', targetRate: 0.5, daysPerWeek: 5 });
+    // Changed back on the phone, the same file seen again doesn't undo it.
+    await saveSettings({ daysPerWeek: 4 }, db);
+    expect(await applyInboxItem('bulk.json', bulk, db)).toBe(false);
+    expect((await getSettings(db)).daysPerWeek).toBe(4);
+    // Anything else, or a rate the wrong way for the phase, is turned away.
+    await expect(applyInboxItem('x.json', { kind: 'settings', settings: { name: 'X' } }, db)).rejects.toThrow();
+    await expect(applyInboxItem('y.json', { kind: 'settings', settings: { phase: 'bulk', targetRate: -1 } }, db)).rejects.toThrow();
+    await expect(applyInboxItem('z.json', { kind: 'settings', settings: { daysPerWeek: 7 } }, db)).rejects.toThrow();
+  });
+
   it('ties an unfinished workout to its own day', async () => {
     const yesterday = new Date(Date.now() - 864e5);
     const y = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;

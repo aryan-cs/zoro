@@ -12,8 +12,9 @@ import type { Phase, Settings, TargetKey } from './types';
  *   weigh-ins measure it (intake less the trend's change × 3,500 kcal/lb; Sanghvi 2015), kept
  *   within 25% of the formula.
  * - Goal: ±3,500 kcal per lb of weekly change, spread over the week. Default rates: cut 0.5% of
- *   body weight a week (Garthe 2011, Helms 2014), lean bulk 0.25% (Iraki 2019). Floors 1,500
- *   kcal (men) and 1,200 (women), and 25 kcal per kg of fat-free mass after training (low energy
+ *   body weight a week (Garthe 2011, Helms 2014), lean bulk 0.25% (Iraki 2019): a bigger surplus
+ *   mostly adds fat, not muscle (Helms 2023, trained lifters, 5% vs 15% over maintenance).
+ *   Floors 1,500 kcal (men) and 1,200 (women), and 25 kcal per kg of fat-free mass after training (low energy
  *   availability, IOC 2023).
  * - Protein on a cut: 2.7 g per kg of fat-free mass, 3.0 under 12% body fat (Helms 2014; ISSN
  *   2026), so it holds as you lean out; fat-free mass from body fat, or estimated from your waist

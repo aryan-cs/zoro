@@ -507,7 +507,7 @@ export function SettingsScreen() {
       {/* The lifting program. */}
       <Section
         title="Training"
-        footer="Your program starts on a Monday. Week 1’s first bench set works out your real max, and each test day raises it. With 4 days a week, Saturday’s arm day is optional; with 5 it’s part of the week."
+        footer="Your program starts on a Monday. Week 1’s first bench set works out your real max, and each test day raises it. With 4 days a week, Saturday’s chest and arms day is optional; with 5 it’s part of the week."
       >
         <Field label="Program Start" type="date" value={settings.programStart} onChange={(v) => v && void saveSettings({ programStart: nextMonday(v) })} />
         <Row title="Days per Week" right={<Seg className="is-compact w-28" value={settings.daysPerWeek} onChange={(d) => void saveSettings({ daysPerWeek: d })} options={[[4, '4'], [5, '5']]} />} />

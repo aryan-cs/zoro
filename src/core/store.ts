@@ -344,8 +344,45 @@ export interface InboxReplace {
   food: InboxFood;
 }
 
-/** Apply one inbox file: log a food, swap one for another, or take one back. Throws if it's none of these. */
+/**
+ * A change to your phase, rate or week (as Claude sends when you ask it to switch from a cut to a
+ * bulk, say). Only these settings, each checked; the targets then follow your profile as usual.
+ * Older versions of the app don't know it and leave the file alone.
+ */
+export interface InboxSettings {
+  kind: 'settings';
+  settings: Partial<Pick<Settings, 'phase' | 'targetRate' | 'daysPerWeek' | 'goalMetric'>>;
+}
+
+/** The settings an inbox file may change, checked, or null if any is off. */
+function inboxSettingsPatch(x: InboxSettings['settings'] | undefined): Partial<Settings> | null {
+  if (!x || typeof x !== 'object') return null;
+  const out: Partial<Settings> = {};
+  for (const [k, v] of Object.entries(x)) {
+    if (k === 'phase' && (v === 'cut' || v === 'maintain' || v === 'bulk')) out.phase = v;
+    else if (k === 'targetRate' && typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 2) out.targetRate = v;
+    else if (k === 'daysPerWeek' && (v === 4 || v === 5)) out.daysPerWeek = v;
+    else if (k === 'goalMetric' && typeof v === 'string' && ['weight', 'waist', 'arm', 'forearm', 'bodyfat'].includes(v)) out.goalMetric = v as Settings['goalMetric'];
+    else return null;
+  }
+  // The rate has to go the phase's way.
+  const phase = out.phase;
+  const rate = out.targetRate;
+  if (rate !== undefined && phase && (phase === 'cut' ? rate > 0 : phase === 'bulk' ? rate < 0 : rate !== 0)) return null;
+  return Object.keys(out).length ? out : null;
+}
+
+/** Apply one inbox file: log a food, swap one for another, take one back, or change your phase. Throws if it's none of these. */
 export async function applyInboxItem(id: string, item: unknown, db: ZoroDB = getDB()): Promise<boolean> {
+  const st = item as InboxSettings;
+  if (st?.kind === 'settings') {
+    const patch = inboxSettingsPatch(st.settings);
+    if (!patch) throw new Error('Not an inbox item.');
+    const done = (await getSettings(db)).inboxApplied ?? [];
+    if (done.includes(id)) return false;
+    await saveSettings({ ...patch, inboxApplied: [...done, id].slice(-20) }, db);
+    return true;
+  }
   const r = item as InboxReplace;
   if (r?.kind === 'replace') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || typeof r.name !== 'string' || !r.name || !isInboxFood(r.food)) throw new Error('Not an inbox item.');

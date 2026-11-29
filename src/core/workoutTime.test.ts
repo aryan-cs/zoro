@@ -23,8 +23,7 @@ describe('how long a workout takes', () => {
   });
 
   it('keeps every training day within about an hour, warm-ups included', () => {
-    for (const id of MAIN) expect(minutes(id), id).toBeLessThanOrEqual(60);
-    expect(minutes('arms')).toBeLessThanOrEqual(40);
+    for (const id of [...MAIN, 'arms'] as TemplateId[]) expect(minutes(id), id).toBeLessThanOrEqual(60);
   });
 
   it('does supersets in rounds: a set of each, then the rest', () => {
@@ -61,17 +60,19 @@ describe('the week', () => {
     }
   });
 
-  it('gives each goal muscle its weekly sets (Mon, Tue, Thu, Fri; direct sets)', () => {
+  it('gives each goal muscle its weekly sets on a lean bulk (five days; direct sets)', () => {
     const weekly: Record<string, number> = {};
-    for (const id of MAIN) for (const e of plan(id).exercises) for (const m of EXERCISES[e.exerciseId].muscles.slice(0, 1)) weekly[m] = (weekly[m] ?? 0) + e.sets.length;
-    // Bench three days, dips and high-to-low flies for the lower chest.
-    expect(weekly.chest).toBeGreaterThanOrEqual(14);
-    expect(weekly.chest).toBeLessThanOrEqual(18);
-    expect(weekly.biceps).toBeGreaterThanOrEqual(9);
-    expect(weekly.triceps).toBeGreaterThanOrEqual(9);
-    expect(weekly.forearms).toBeGreaterThanOrEqual(6);
+    for (const id of [...MAIN, 'arms'] as TemplateId[]) for (const e of plan(id).exercises) for (const m of EXERCISES[e.exerciseId].muscles.slice(0, 1)) weekly[m] = (weekly[m] ?? 0) + e.sets.length;
+    // Arms, forearms and chest first: 12–20 a week, where more sets still add growth.
+    expect(weekly.chest).toBeGreaterThanOrEqual(18);
+    expect(weekly.chest).toBeLessThanOrEqual(20);
+    expect(weekly.biceps).toBeGreaterThanOrEqual(15);
+    expect(weekly.triceps).toBeGreaterThanOrEqual(15);
+    expect(weekly.forearms).toBeGreaterThanOrEqual(12);
+    for (const m of ['chest', 'biceps', 'triceps', 'forearms']) expect(weekly[m], m).toBeLessThanOrEqual(20);
+    // The rest kept up.
     expect(weekly.back).toBeGreaterThanOrEqual(8);
-    expect(weekly['side delts']).toBe(5);
+    expect(weekly['side delts']).toBeGreaterThanOrEqual(6);
     expect(weekly.quads).toBeGreaterThanOrEqual(5);
     expect(weekly.hamstrings).toBeGreaterThanOrEqual(5);
     expect(weekly.abs).toBeGreaterThanOrEqual(3);

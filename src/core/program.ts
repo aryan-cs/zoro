@@ -130,40 +130,43 @@ export function stationOf(exerciseId: string): string {
 }
 
 /**
- * The week: four days of about an hour, warm-ups included (workoutTime.ts times them; the tests
- * keep them there). Mon heavy bench + back + arms, Tue legs + abs + forearms, Thu volume bench +
- * back + shoulders, Fri paused or close-grip bench + legs + arms, Sat an optional short arm day
- * (it takes biceps to about 15 sets a week and triceps to 12, toward the 12–14 for a muscle
- * you're prioritizing), Sun and Wed rest (steps, an easy walk and posture work).
+ * The week, for a lean bulk that puts arm, forearm and chest size first (Nov 2026; the cut comes
+ * later): five days of about an hour or less, warm-ups included (workoutTime.ts times them; the
+ * tests keep them there). Mon heavy bench + back + arms, Tue legs + abs + forearms, Thu volume
+ * bench + back + shoulders, Fri paused or close-grip bench + legs + arms, Sat chest + arms +
+ * forearms, Sun and Wed rest (steps, an easy walk and posture work).
  *
  * Measured first: the earlier plan's days were 23–31 sets one exercise at a time, about four
  * minutes a set, so 1.5–2 hours. Now:
- * - Fewer sets. Weekly sets per muscle while cutting: chest about 16 (bench three days, plus dips
- *   Monday and high-to-low flies Thursday for the lower chest, which for that part of the muscle
- *   is EMG evidence, not growth trials), back about 9, biceps and triceps about 9 each, forearms
- *   about 6 (hammer curls work the brachioradialis too), side delts 5, rear delts 2, quads and
- *   hamstrings about 5, abs about 5. ACSM's 2026 stand puts 10 or more a week where most of the growth is,
- *   with less from each set past 18–20; legs sit just under that while they aren't a goal. Growth keeps rising with sets but each extra set adds less (Pelland
- *   2026, Schoenfeld 2017), strength needs few (Pelland 2026), and in a deficit fewer sets at
- *   high effort keep muscle as well as more (Roth 2023, Bickel 2011, Spiering 2021).
+ * - Weekly sets, counting each exercise for its main muscle: chest 19 (bench three days, plus
+ *   dips Monday and high-to-low flies Thursday and Saturday for the lower chest, which for that
+ *   part of the muscle is EMG evidence, not growth trials), biceps 17 (5 of them hammer curls,
+ *   which also grow the brachioradialis on top of the forearm), triceps 15 (plus the dips and
+ *   every press), forearms 12 (wrist curls both ways, twice a week), back 9, side delts 8, rear
+ *   delts 2, quads 6, hamstrings 5, abs 3. Growth keeps rising with sets, each adding a little less
+ *   (Pelland 2026, Schoenfeld 2017); ACSM's 2026 stand puts 10 or more a week where most of it
+ *   is, with less from each set past 18–20, so the muscles you're growing sit at 12–20 and the rest
+ *   near 10 or under. A surplus is when the extra sets pay off; on a cut fewer sets kept muscle as
+ *   well (Roth 2023, Bickel 2011, Spiering 2021). Strength needs few sets (Pelland 2026).
  * - Small lifts in pairs, but only two at the same station (the same cable stack, the same
  *   dumbbells, the same bar), done in rounds: a set of each, then the rest. Pairing saves about a
  *   third of the time with the same results (Zhang 2025, Iversen 2021); it isn't needed for the
  *   gains, so the big lifts (bench, squat, RDL, rows) stay one exercise at a time, holding one
- *   station. Pairs are never the same muscle twice, and pull-ups and hanging leg raises go one after
- *   the other rather than paired, since both tax your grip.
+ *   station. Pairs are never the same muscle twice.
  * - Rest: 3 minutes on bench and squats, 2 on the other big lifts, 75–90 seconds after an
  *   isolation set done alone, 60–75 between rounds of a pair or one side at a time (each muscle
  *   rests while the other works). Over 60 seconds helps growth a little, with nothing more past 90
  *   (Singer 2024); 3 minutes beats 1 for bench strength (Schoenfeld 2016).
  * - How hard: each exercise's guide says (core/guide.ts): isolation sets a rep or two short with
  *   the last to failure, big lifts a rep or two short (Robinson 2024, Refalo 2023 and 2024).
+ * - Arms at a long length where it's been tested: overhead triceps extensions grow the triceps
+ *   more than pushdowns (Maeo 2023); incline and Bayesian curls load the biceps stretched.
  * - Hamstrings: a seated leg curl (hips bent) grows them more than lying ones (Maeo 2021).
  * - One exercise per slot, never "this or that": a bar and dumbbells don't share weights. Curls and
  *   wrist curls use dumbbells, which leave each wrist free to find its own angle.
- * Five days wouldn't help while cutting: at the same weekly sets, how often you train doesn't
- * change growth (Schoenfeld 2019), and bench already comes three times a week. Up to six are
- * fine with you; a fifth day is where more sets would go on a lean bulk, when more help.
+ * The fifth day adds sets rather than spreading the same ones: at equal weekly sets, how often you
+ * train doesn't change growth (Schoenfeld 2019). Up to six days are fine with you. With four days
+ * a week (Settings), Saturday is offered as an optional extra.
  *
  * An exercise that shows up on two days keeps the same rep range, so its weights carry over.
  */
@@ -171,16 +174,18 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
   upperA: {
     id: 'upperA',
     name: 'Heavy Bench, Back, and Arms',
-    short: 'Heavy bench, pull-ups, dips, arms, abs',
+    short: 'Heavy bench, pull-ups, dips, arms',
     exercises: [
       p('bench', 4, 1, 8, 180, { scheme: 'bench-heavy' }),
       p('pullup', 3, 4, 8, 120), // about 4 now: build reps first, then add weight
-      // Lower chest and triceps. Between the pull-ups and the leg raises, so your grip rests.
-      // Reps first (about 6 now), then weight.
+      // Lower chest and triceps, after the pull-ups so your grip rests. Reps first (about 6 now),
+      // then weight.
       p('dips', 3, 6, 12, 90),
-      p('hangingLegRaise', 2, 8, 15, 60),
       p('ohTricepsExt', 3, 8, 12, 75, { superset: 'cable' }),
       p('bayesianCurl', 3, 10, 15, 75, { superset: 'cable' }),
+      // The brachioradialis (the top of the forearm) and the brachialis under the biceps, which
+      // wrist curls don't reach. Last, once your grip is done for the day.
+      p('hammerCurl', 2, 8, 12, 75),
     ],
   },
   lowerA: {
@@ -228,15 +233,19 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
   },
   arms: {
     id: 'arms',
-    name: 'Arms, Shoulders, and Abs',
-    short: 'Optional, about half an hour',
+    name: 'Chest, Arms, and Forearms',
+    short: 'Flies, arms, delts, forearms',
     exercises: [
-      p('cableLateral', 3, 12, 20, 60, { superset: 'cable' }),
-      p('pushdown', 3, 10, 15, 60, { superset: 'cable' }),
+      // The lower chest again (high-to-low flies), paired with triceps at the same cables.
+      p('cableFly', 3, 10, 15, 75, { superset: 'cable' }),
+      p('pushdown', 3, 10, 15, 75, { superset: 'cable' }),
+      // Triceps at a long length (overhead) grow more (Maeo 2023); side delts for width.
+      p('cableLateral', 3, 12, 20, 60, { superset: 'cable-2' }),
+      p('ohTricepsExt', 3, 8, 12, 60, { superset: 'cable-2' }),
       p('dbCurl', 3, 8, 12, 90),
       p('inclineCurl', 3, 8, 12, 90),
-      p('dbWristCurl', 2, 12, 20, 45, { superset: 'dumbbells' }),
-      p('dbReverseWristCurl', 2, 12, 20, 45, { superset: 'dumbbells' }),
+      p('dbWristCurl', 3, 12, 20, 45, { superset: 'dumbbells' }),
+      p('dbReverseWristCurl', 3, 12, 20, 45, { superset: 'dumbbells' }),
     ],
   },
   pmCardio: {
@@ -285,7 +294,7 @@ export const TEMPLATES: Record<TemplateId, WorkoutTemplate> = {
 };
 
 /**
- * Which main workout falls on each weekday (0 = Sunday). Saturday's arm day is the optional one:
+ * Which main workout falls on each weekday (0 = Sunday). Saturday's chest and arms day is the optional one:
  * part of the week with 5 days, offered on top of a rest day with 4.
  */
 export function templateForWeekday(weekday: number, daysPerWeek: 4 | 5): TemplateId | null {
@@ -301,7 +310,7 @@ export function workoutFor(date: ISODate, settings: { daysPerWeek: 4 | 5; workou
   return templateForWeekday(new Date(`${date}T12:00`).getDay(), settings.daysPerWeek);
 }
 
-/** The optional workout offered on a day, if any: the Saturday arm day (with 4 days) or the rest days' walk. */
+/** The optional workout offered on a day, if any: the Saturday chest and arms day (with 4 days) or the rest days' walk. */
 export function optionalForWeekday(weekday: number, daysPerWeek: 4 | 5): TemplateId | null {
   if (weekday === 6) return daysPerWeek === 4 ? 'arms' : null;
   if (weekday === 0 || weekday === 3) return 'pmCardio';
@@ -402,7 +411,8 @@ const close = (groups: BenchGroup[]) => ({ exerciseId: 'closeGripBench' as const
  * 27 weeks from about 195 to 225 (late November to the end of May), built from the research:
  * a heavy top set plus back-off sets (Androulakis-Korakakis 2021), heavier loads for strength
  * (Schoenfeld 2017), bench two or three times a week for practice and volume (Ralston 2018,
- * Grgic 2018), RPE caps on singles (Helms 2018), and a slow cut that keeps strength (Garthe 2011).
+ * Grgic 2018) and RPE caps on singles (Helms 2018). Written for a slow cut that keeps strength
+ * (Garthe 2011); on a surplus, bench tends to climb faster (Helms 2023).
  * Loads written for a 195 max (weeks 1–12) and a 210 max (weeks 13–27); they scale to yours.
  */
 export const BENCH_STEPS: BenchStep[] = [

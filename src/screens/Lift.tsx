@@ -132,13 +132,13 @@ export function LiftScreen() {
   const ownId = templateForWeekday(weekday, settings.daysPerWeek);
   const [swapMenu, setSwapMenu] = useState<DOMRect | null>(null);
   const deload = programWeek(settings.programStart, sel, DELOAD_WEEKS).deload;
-  // The day's optional workout (Saturday's arm day, the rest days' walk), left out in easy weeks
+  // The day's optional workout (Saturday's chest and arms day, the rest days' walk), left out in easy weeks
   // and, for the arm day, in week 1 while you ease in.
   const week1 = programWeek(settings.programStart, sel, DELOAD_WEEKS).week === 1;
   const optional = optionalForWeekday(weekday, settings.daysPerWeek);
   const offered = optional && optional !== mainId && !deload && !(optional === 'arms' && week1) ? optional : undefined;
   // One lifting workout a day. Anything second is cardio: the rest days' walk, or one started from
-  // + on a lifting day. An optional lift (Saturday's arm day) shows only on a day without one.
+  // + on a lifting day. An optional lift (Saturday's chest and arms day) shows only on a day without one.
   const cardioThatDay = history.find((h) => h.date === sel && SECONDARY.includes(h.templateId))?.templateId ?? (isToday && open && SECONDARY.includes(open.templateId) ? open.templateId : undefined);
   const secondId = (offered && (SECONDARY.includes(offered) || !mainId) ? offered : undefined) ?? (cardioThatDay !== mainId ? cardioThatDay : undefined);
   // The unfinished workout: which of its exercises already have sets logged.
