@@ -2992,9 +2992,8 @@ button.water-oz:active {
 
 /* ---------- Log from Photo (PhotoLog.tsx) ---------- */
 /* The photo being read, letterboxed in a card. */
+/* The photo across the full width of the card, as tall as its shape makes it. */
 .pl-photo {
-  display: flex;
-  justify-content: center;
   margin: 20px 16px 24px;
   overflow: hidden;
   border-radius: 26px;
@@ -3002,9 +3001,8 @@ button.water-oz:active {
 }
 .pl-photo img {
   display: block;
-  max-width: 100%;
-  max-height: 280px;
-  object-fit: contain;
+  width: 100%;
+  height: auto;
 }
 /* Progress rows: a spinner on the running step, a green check on the ones done. */
 .pl-step {
