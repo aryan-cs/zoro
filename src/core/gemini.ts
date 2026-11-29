@@ -1,6 +1,7 @@
 /**
- * Google's Gemini API, called straight from the phone with your own free key from AI Studio, so
- * there's no server in between (as with the GitHub backup). Photo logging (photoLog.ts) uses it.
+ * Google's Gemini API, called with your own free key from AI Studio: from the phone, or from
+ * zoro-server reading a photo while the phone is locked (photoServer.ts). Photo logging
+ * (photoLog.ts) uses it.
  *
  * Free tier, as measured on a new key in November 2026: the current models (gemini-4-hydrogen,
  * gemini-3.8-flash…) take images and PDFs and can read web pages by URL (URL context), all free.

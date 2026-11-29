@@ -2,7 +2,9 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * Your free Gemini key for photo logging. Like the GitHub token (sync.ts), it's kept in this
- * phone's local storage only: not in the database, so never in a backup, and never logged.
+ * phone's local storage: not in the database, so never in a backup, and never logged. It goes
+ * with each photo to zoro-server, which reads the photo with it and then deletes both
+ * (core/photoServer.ts).
  */
 
 const KEY = 'zoro.gemini';

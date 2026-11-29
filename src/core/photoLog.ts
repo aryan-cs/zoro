@@ -452,6 +452,15 @@ function describe(args: unknown, read: PhotoRead): string {
  */
 const inline = (f: { mimeType: string; data: string }) => ({ mimeType: f.mimeType, data: f.data });
 
+/** Step 1 alone: what's in the photo (zoro-server does it apart from the rest, as its own run). */
+export async function readPhoto(image: { mimeType: string; data: string }, deps: PhotoDeps, signal?: AbortSignal): Promise<PhotoRead> {
+  deps.onStep?.('read');
+  const first = await deps.generate({ model: READ_MODELS, parts: [{ text: readPrompt(deps.now?.() ?? new Date()) }, { inlineData: inline(image) }], system: READ_SYSTEM, schema: READ_SCHEMA, signal });
+  const read = normalizeRead(parseJson(first.text));
+  deps.onRead?.(read);
+  return read;
+}
+
 /**
  * Read a photo and look up what's in it. `image` is base64 (JPEG, already made smaller).
  * Throws AiError (no key, no quota, no connection) or returns a log with no foods if it found none.
@@ -459,13 +468,7 @@ const inline = (f: { mimeType: string; data: string }) => ({ mimeType: f.mimeTyp
  */
 export async function logFromPhoto(image: { mimeType: string; data: string }, deps: PhotoDeps, signal?: AbortSignal, resume?: PhotoRead): Promise<PhotoLog> {
   const now = deps.now?.() ?? new Date();
-  let read = resume;
-  if (!read) {
-    deps.onStep?.('read');
-    const first = await deps.generate({ model: READ_MODELS, parts: [{ text: readPrompt(now) }, { inlineData: inline(image) }], system: READ_SYSTEM, schema: READ_SCHEMA, signal });
-    read = normalizeRead(parseJson(first.text));
-    deps.onRead?.(read);
-  }
+  const read = resume ?? (await readPhoto(image, deps, signal));
   deps.trace?.('read', read);
   const { date, dated } = pickDate(read, now);
   const { meal, timed } = pickMeal(read, now);
@@ -587,10 +590,49 @@ export function geminiDeps(key: string, extra: Partial<PhotoDeps> = {}): PhotoDe
       if (!res.ok || !/pdf/i.test(type)) return null;
       const bytes = new Uint8Array(await res.arrayBuffer());
       if (bytes.length > 15 * 1024 * 1024) return null;
-      let s = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return { mimeType: 'application/pdf', data: btoa(s) };
+      return { mimeType: 'application/pdf', data: toBase64(bytes) };
     },
     ...extra,
   };
 }
+
+/** Bytes as base64: the built-in way where there is one (Safari 18.2+, Cloudflare), else by hand. */
+export function toBase64(bytes: Uint8Array): string {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (native) return native.call(bytes);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** What a photo is called: the restaurant, else its food(s). */
+export function photoName(x: { log?: PhotoLog; brand?: string; read?: PhotoRead }): string {
+  const brand = x.log?.restaurant ?? x.brand ?? x.read?.restaurant;
+  if (brand) return brand;
+  const foods = x.log?.foods ?? [];
+  if (foods.length === 1) return foods[0].food.name;
+  if (foods.length > 1) return `${foods[0].food.name} + ${foods.length - 1} More`;
+  return 'Photo';
+}
+
+/** "3 foods · 1,240 kcal" for a photo that was read. */
+export function photoSummary(log: PhotoLog | undefined): string {
+  const foods = log?.foods.filter((f) => f.quantity > 0) ?? [];
+  const kcal = Math.round(foods.reduce((n, f) => n + f.food.serving.macros.kcal * f.quantity, 0));
+  return `${foods.length} ${foods.length === 1 ? 'food' : 'foods'} · ${kcal.toLocaleString('en-US')} kcal`;
+}
+
+export type PhotoErrorKind = AiError['kind'] | 'empty' | 'server';
+
+/** A failure in words for its row and sheet. */
+export function explain(err: unknown): { title: string; message: string; kind: PhotoErrorKind } {
+  if (err instanceof AiError) {
+    if (err.kind === 'key') return { kind: 'key', title: 'Gemini Key Not Accepted', message: 'Google didn’t accept your Gemini key. Check it in Settings › Connect to Gemini.' };
+    if (err.kind === 'quota') return { kind: 'quota', title: 'Free Limit Reached', message: 'Your free Gemini quota is used up for now. Try again in a little while.' };
+    if (err.kind === 'network') return { kind: 'network', title: 'Can’t Reach Gemini', message: 'Check your connection and try again.' };
+    if (err.kind === 'blocked') return { kind: 'blocked', title: 'Couldn’t Read Photo', message: 'Gemini wouldn’t look at this photo. Try another one.' };
+    return { kind: err.kind, title: 'Couldn’t Read Photo', message: err.message };
+  }
+  return { kind: 'other', title: 'Couldn’t Read Photo', message: err instanceof Error ? err.message : 'Something went wrong.' };
+}
+

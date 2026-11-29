@@ -144,8 +144,8 @@ function UsdaSheet({ opened, onClose, saved }: { opened: boolean; onClose: () =>
 }
 
 /**
- * Photo Logging: your free Gemini key, pasted once. Kept on this phone only (aiKey.ts), so it's
- * never in a backup.
+ * Photo Logging: your free Gemini key, pasted once. Saved on this phone (aiKey.ts), so it's never
+ * in a backup; it goes with each photo to zoro-server, which deletes it once the photo is read.
  */
 function PhotoLoggingSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const toast = useToast();
@@ -176,7 +176,7 @@ function PhotoLoggingSheet({ opened, onClose }: { opened: boolean; onClose: () =
   return (
     <SheetPage opened={opened} onClose={onClose} title="Connect to Gemini" closeLabel={saved ? 'Done' : 'Cancel'}>
       {saved ? (
-        <Section title="Key" footer="Your Gemini key is saved on this iPhone only. It isn’t part of your backup.">
+        <Section title="Key" footer="Your Gemini key is saved on this iPhone, not in your backup. Each photo goes with it to your Zoro server, which reads it even with your phone locked, then deletes the photo and key.">
           <Row title="Gemini Key" right="Saved" />
           <Row
             danger
@@ -197,7 +197,7 @@ function PhotoLoggingSheet({ opened, onClose }: { opened: boolean; onClose: () =
             <li>Create API Key, then copy it.</li>
             <li>The free tier is enough; no card needed.</li>
           </ol>
-          <Section keep title="2. Paste Key" footer="Saved on this iPhone only, never in your backup. Photos go to Google’s Gemini to read.">
+          <Section keep title="2. Paste Key" footer="Saved on this iPhone, never in your backup. Photos go with it to your Zoro server, which reads them with Gemini even with your phone locked, then deletes the photo and key.">
             <Field label="Key" secret placeholder="Paste Key" value={key} onChange={setKey} wide />
           </Section>
           {error && <p role="alert" className="mx-8 mt-2 text-sm text-[#ff453a]">{error}</p>}

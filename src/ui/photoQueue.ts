@@ -1,8 +1,11 @@
-import { geminiDeps, toInboxFoods } from '../core/photoLog';
-import { jobName, PhotoDB, PhotoQueue, type PhotoJob } from '../core/photoQueue';
+import { geminiDeps, photoSummary, toInboxFoods } from '../core/photoLog';
+import { jobName, PhotoDB, PhotoQueue, type PhotoJob, type RemoteEnv } from '../core/photoQueue';
+import { REST_PUSH_URL } from '../core/pushConfig';
+import type { PhotoState } from '../core/photoServer';
 import { logFoods, today } from '../core/store';
 import type { ISODate, Meal } from '../core/types';
 import { aiKey } from './aiKey';
+import { pushSubscription } from './restPush';
 import { shrinkPhoto } from './photo';
 
 /** The app's one photo queue (see core/photoQueue). */
@@ -18,11 +21,35 @@ export function onPhotoDone(fn: DoneListener): () => void {
 }
 
 /** "3 foods · 1,240 kcal" for a photo that was read. */
-export function jobSummary(job: PhotoJob): string {
-  const foods = job.log?.foods.filter((f) => f.quantity > 0) ?? [];
-  const kcal = Math.round(foods.reduce((n, f) => n + f.food.serving.macros.kcal * f.quantity, 0));
-  return `${foods.length} ${foods.length === 1 ? 'food' : 'foods'} · ${kcal.toLocaleString()} kcal`;
-}
+export const jobSummary = (job: PhotoJob): string => photoSummary(job.log);
+
+/**
+ * zoro-server reads photos so they carry on with the phone locked (core/photoServer.ts): each one
+ * goes there as soon as it's picked, with your Gemini key (deleted there once it's read).
+ */
+const PHOTO_URL = `${REST_PUSH_URL}/photo`;
+const server: RemoteEnv = {
+  start: async (job, image) => {
+    const key = aiKey();
+    if (!key) return null;
+    const id = crypto.randomUUID();
+    const subscription = await pushSubscription().catch(() => undefined);
+    const body = { id, image: { mimeType: image.mimeType, data: image.data }, key, createdAt: job.createdAt, tzOffset: new Date(job.createdAt).getTimezoneOffset(), read: job.read, subscription };
+    // Plain text, so it goes as one simple request (no preflight first).
+    const res = await fetch(PHOTO_URL, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'text/plain' }, signal: AbortSignal.timeout(30_000) });
+    return res.ok ? id : null;
+  },
+  check: async (id) => {
+    try {
+      const res = await fetch(`${PHOTO_URL}/${id}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+      if (res.status === 404) return 'unknown';
+      return res.ok ? ((await res.json()) as PhotoState) : null;
+    } catch {
+      return null;
+    }
+  },
+  forget: async (id) => void (await fetch(`${PHOTO_URL}/${id}`, { method: 'DELETE', keepalive: true })),
+};
 
 /** "Added Example Teriyaki to Other" (with the day, when it isn't today). */
 export function doneMessage(job: PhotoJob): string {
@@ -56,6 +83,7 @@ export const photoQueue = new PhotoQueue({
     void notify(job);
     listeners.forEach((fn) => fn(job));
   },
+  remote: server,
 });
 
 let started = false;

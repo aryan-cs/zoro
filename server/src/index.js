@@ -6,6 +6,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { dueAt, parseRequest, restMessage, stillDue } from './rules.js';
 import { sendPush } from './webpush.js';
+import { parsePhotoRequest } from '../../src/core/photoServer.ts';
+export { Photo } from './photo.js';
 
 export class Rest extends DurableObject {
   async schedule(rest) {
@@ -46,7 +48,7 @@ export class Rest extends DurableObject {
 
 const cors = (origin, env) => ({
   'Access-Control-Allow-Origin': env.ALLOWED_ORIGINS.split(',').includes(origin) ? origin : 'null',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'content-type',
   'Access-Control-Max-Age': '86400',
   Vary: 'Origin',
@@ -57,6 +59,9 @@ export default {
     const origin = request.headers.get('Origin') ?? '';
     const headers = cors(origin, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    // Meal photos, read here so they carry on with the phone locked (photo.js).
+    const path = new URL(request.url).pathname;
+    if (path === '/photo' || path.startsWith('/photo/')) return photoRoute(request, env, path, headers);
     if (request.method !== 'POST') return Response.json({ ok: true, name: 'zoro-server' }, { headers });
     const r = parseRequest(await request.text());
     if (r.error) return Response.json({ error: r.error }, { status: 400, headers });
@@ -66,3 +71,32 @@ export default {
     return Response.json({ ok: true }, { headers });
   },
 };
+
+/** POST /photo (a photo to read), GET /photo/:id (how it's going), DELETE /photo/:id (done with it). */
+async function photoRoute(request, env, path, headers) {
+  if (request.method === 'POST' && path === '/photo') {
+    let body;
+    try {
+      body = JSON.parse(await request.text());
+    } catch {
+      return Response.json({ error: 'not JSON' }, { status: 400, headers });
+    }
+    const r = parsePhotoRequest(body);
+    if ('error' in r) return Response.json({ error: r.error }, { status: 400, headers });
+    await env.PHOTOS.get(env.PHOTOS.idFromName(r.id)).start(r);
+    return Response.json({ ok: true, id: r.id }, { headers });
+  }
+  const id = path.slice('/photo/'.length);
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) return Response.json({ error: 'id' }, { status: 400, headers });
+  const photo = env.PHOTOS.get(env.PHOTOS.idFromName(id));
+  if (request.method === 'GET') {
+    const state = await photo.state();
+    return state ? Response.json(state, { headers: { ...headers, 'Cache-Control': 'no-store' } }) : Response.json({ status: 'unknown' }, { status: 404, headers });
+  }
+  if (request.method === 'DELETE') {
+    await photo.forget();
+    return Response.json({ ok: true }, { headers });
+  }
+  return Response.json({ error: 'method' }, { status: 405, headers });
+}
+

@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
-import { AiError, type AiErrorKind } from './gemini';
-import { logFromPhoto, type PhotoDeps, type PhotoLog, type PhotoRead, type PhotoStep } from './photoLog';
+import { AiError } from './gemini';
+import { explain as explainError, logFromPhoto, photoName, type PhotoDeps, type PhotoErrorKind, type PhotoLog, type PhotoRead, type PhotoStep } from './photoLog';
+import { phoneRetries, STALL_MS, type PhotoState } from './photoServer';
 import type { ISODate, Meal } from './types';
 
 /**
@@ -31,12 +32,16 @@ export interface PhotoJob {
   read?: PhotoRead;
   /** What it found, once it's done (handed to onDone as the photo goes). */
   log?: PhotoLog;
-  error?: { title: string; message: string; kind: AiErrorKind | 'empty' };
+  error?: { title: string; message: string; kind: PhotoErrorKind };
   /** Runs cut short so far (by iOS pausing the app, say); it gives up after MAX_TRIES. */
   tries: number;
   /** Queued for later (after running out of free quota, say): when it next tries, and how many times it has. */
   retryAt?: number;
   laterTries?: number;
+  /** Being read on zoro-server (photoServer.ts): its id there. */
+  remote?: string;
+  /** Read on the phone only (the server couldn't take it, or gave it back). */
+  local?: boolean;
 }
 
 /** The photo itself (base64 JPEG), kept apart from its row so lists stay light. */
@@ -63,7 +68,7 @@ export const STUCK_MS = 4 * 60_000;
 /** Queued for later, a photo tries again after 2, 10 and 30 minutes, then every hour until it works. */
 export const LATER_MIN = [2, 10, 30, 60];
 /** Failures worth waiting out: the free quota, a busy or unreachable Gemini, a hiccup. */
-const LATER_KINDS: (AiErrorKind | 'empty')[] = ['quota', 'busy', 'network', 'other'];
+const LATER_KINDS: PhotoErrorKind[] = ['quota', 'busy', 'network', 'other', 'server'];
 export const canWait = (job: Pick<PhotoJob, 'error'>) => !!job.error && LATER_KINDS.includes(job.error.kind);
 
 /** What the queue needs from the app; tests pass fakes. */
@@ -78,29 +83,27 @@ export interface QueueEnv {
   add: (log: PhotoLog) => Promise<void>;
   /** A photo was read and its foods added. */
   onDone?: (job: PhotoJob) => void;
+  /** zoro-server, to read photos while the app isn't running (photoServer.ts). */
+  remote?: RemoteEnv;
+}
+
+/** Talking to zoro-server about photos. */
+export interface RemoteEnv {
+  /** Send a photo; its id there, or null if it couldn't take it. */
+  start: (job: PhotoJob, image: JobImage) => Promise<string | null>;
+  /** How it's going there ('unknown': it has no such photo); null when the server can't be reached. */
+  check: (id: string) => Promise<PhotoState | 'unknown' | null>;
+  /** Done with it there. */
+  forget: (id: string) => Promise<void>;
+  /** How long to wait between checks. */
+  pollMs?: number;
 }
 
 /** A failure in words for its row and sheet. */
-export function explain(err: unknown): NonNullable<PhotoJob['error']> {
-  if (err instanceof AiError) {
-    if (err.kind === 'key') return { kind: 'key', title: 'Gemini Key Not Accepted', message: 'Google didn’t accept your Gemini key. Check it in Settings › Connect to Gemini.' };
-    if (err.kind === 'quota') return { kind: 'quota', title: 'Free Limit Reached', message: 'Your free Gemini quota is used up for now. Try again in a little while.' };
-    if (err.kind === 'network') return { kind: 'network', title: 'Can’t Reach Gemini', message: 'Check your connection and try again.' };
-    if (err.kind === 'blocked') return { kind: 'blocked', title: 'Couldn’t Read Photo', message: 'Gemini wouldn’t look at this photo. Try another one.' };
-    return { kind: err.kind, title: 'Couldn’t Read Photo', message: err.message };
-  }
-  return { kind: 'other', title: 'Couldn’t Read Photo', message: err instanceof Error ? err.message : 'Something went wrong.' };
-}
+export const explain = explainError;
 
 /** What a finished photo is called in its row: the restaurant, else its food(s). */
-export function jobName(job: Pick<PhotoJob, 'log' | 'brand' | 'read'>): string {
-  const brand = job.log?.restaurant ?? job.brand ?? job.read?.restaurant;
-  if (brand) return brand;
-  const foods = job.log?.foods ?? [];
-  if (foods.length === 1) return foods[0].food.name;
-  if (foods.length > 1) return `${foods[0].food.name} + ${foods.length - 1} More`;
-  return 'Photo';
-}
+export const jobName = (job: Pick<PhotoJob, 'log' | 'brand' | 'read'>): string => photoName(job);
 
 export class PhotoQueue {
   private running = new Map<number, { abort: AbortController; hidden: boolean }>();
@@ -119,14 +122,116 @@ export class PhotoQueue {
       await db.images.put({ id, ...image });
       return id;
     });
+    // Off to the server straight away (even as the phone locks); read here if it can't take it.
+    void this.send(id).finally(() => void this.pump());
     void this.pump();
     return id;
+  }
+
+  /** Hand a photo to zoro-server now, if it isn't being read already. */
+  private async send(id: number): Promise<void> {
+    if (!this.env.remote || this.running.has(id)) return;
+    const run = { abort: new AbortController(), hidden: false };
+    this.running.set(id, run);
+    try {
+      await this.offload(id);
+    } finally {
+      if (this.running.get(id) === run) this.running.delete(id);
+    }
+  }
+
+  /**
+   * Hand a photo to zoro-server, if there is one and the photo isn't the phone's to read. Returns
+   * its id there; if the server can't take it, the phone reads it.
+   */
+  private async offload(id: number): Promise<string | null> {
+    const remote = this.env.remote;
+    const { db } = this.env;
+    const job = await db.jobs.get(id);
+    if (!remote || !job || job.local) return null;
+    if (job.remote) return job.remote;
+    const image = await db.images.get(id);
+    if (!image || !this.env.key()) return null;
+    const rid = await remote.start(job, image).catch(() => null);
+    if (!(await db.jobs.get(id))) {
+      if (rid) void remote.forget(rid).catch(() => undefined);
+      return null;
+    }
+    await db.jobs.update(id, rid ? { remote: rid } : { local: true });
+    return rid;
+  }
+
+  /**
+   * Follow a photo being read on zoro-server: show its step, and log it once it's done. The phone
+   * takes it back if the server fails at it, forgets it, stalls or stays out of reach.
+   */
+  private async follow(job: PhotoJob, rid: string, run: { abort: AbortController }): Promise<void> {
+    const remote = this.env.remote!;
+    const { db } = this.env;
+    const id = job.id!;
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, ms);
+        run.abort.signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
+      });
+    let misses = 0;
+    while (!run.abort.signal.aborted) {
+      const st = await remote.check(rid).catch(() => null);
+      const now = await db.jobs.get(id);
+      if (run.abort.signal.aborted || !now) return;
+      if (st === null) {
+        // Out of reach: it carries on there anyway. Take it back if that lasts while online.
+        if (this.env.online() && ++misses >= 3) return this.takeBack(now);
+      } else if (st === 'unknown' || (st.status === 'failed' && phoneRetries(st.error?.kind)) || (st.status === 'working' && Date.now() - st.updatedAt > STALL_MS)) {
+        return this.takeBack(now, st === 'unknown' ? undefined : st.read);
+      } else if (st.status === 'failed') {
+        await db.jobs.update(id, { status: 'failed', step: undefined, remote: undefined, local: true, error: st.error, ...(st.read ? { read: st.read } : {}) });
+        void remote.forget(rid).catch(() => undefined);
+        return;
+      } else if (st.status === 'done' && st.log) {
+        return this.finish(now, st.log);
+      } else {
+        misses = 0;
+        await db.jobs.update(id, { status: 'working', step: st.step, offline: false, ...(st.brand ? { brand: st.brand } : {}), ...(st.read ? { read: st.read } : {}) });
+      }
+      // In the background it carries on there; checking starts again when you're back.
+      if (this.env.hidden()) return void (await db.jobs.update(id, { status: 'waiting' }));
+      await wait(remote.pollMs ?? 2500);
+    }
+  }
+
+  /** The phone reads it after all, from what the server got through (its step 1, say). */
+  private async takeBack(job: PhotoJob, read?: PhotoRead): Promise<void> {
+    if (job.remote) void this.env.remote?.forget(job.remote).catch(() => undefined);
+    await this.env.db.jobs.update(job.id!, { status: 'waiting', remote: undefined, local: true, ...(read ? { read } : {}) });
+  }
+
+  /** A read photo: its foods logged (or why there's nothing to log), and the photo gone. */
+  private async finish(now: PhotoJob, log: PhotoLog): Promise<void> {
+    const { db } = this.env;
+    const id = now.id!;
+    const fail = async (error: NonNullable<PhotoJob['error']>) => {
+      if (now.remote) void this.env.remote?.forget(now.remote).catch(() => undefined);
+      await db.jobs.update(id, { status: 'failed', step: undefined, error, remote: undefined, local: true });
+    };
+    if (!log.foods.length) return fail({ kind: 'empty', title: 'No Food Found', message: 'Zoro couldn’t find any food in this photo.' });
+    // A menu lists dishes but says nothing about what you had.
+    if (!log.foods.some((f) => f.quantity > 0)) return fail({ kind: 'empty', title: 'Nothing to Add', message: 'This looks like a menu. Take a photo of your food, receipt or order instead.' });
+    // Logged straight away: in Other (or the meal you picked it from), on the day printed on it
+    // or else the day you were on. Tap a food there to change it, or drag it to a meal.
+    const done: PhotoLog = { ...log, date: log.dated ? log.date : now.date, meal: now.meal && now.meal !== 'unsorted' ? now.meal : 'unsorted' };
+    if (!(await db.jobs.get(id))) return;
+    await this.env.add(done);
+    await this.remove(id);
+    this.env.onDone?.({ ...now, log: done });
   }
 
   /** Forget a photo (stopping it if it's being read). */
   async remove(id: number): Promise<void> {
     this.running.get(id)?.abort.abort();
     const { db } = this.env;
+    const rid = (await db.jobs.get(id))?.remote;
+    if (rid) void this.env.remote?.forget(rid).catch(() => undefined);
     await db.transaction('rw', db.jobs, db.images, async () => {
       await db.jobs.delete(id);
       await db.images.delete(id);
@@ -135,7 +240,7 @@ export class PhotoQueue {
 
   /** Try a photo again now, from the last step that finished (also one queued for later). */
   async retry(id: number): Promise<void> {
-    await this.env.db.jobs.update(id, { status: 'waiting', error: undefined, tries: 0, offline: false, retryAt: undefined, laterTries: undefined });
+    await this.env.db.jobs.update(id, { status: 'waiting', error: undefined, tries: 0, offline: false, retryAt: undefined, laterTries: undefined, remote: undefined, local: true });
     void this.pump();
   }
 
@@ -178,6 +283,9 @@ export class PhotoQueue {
     const stuck = setTimeout(() => run.abort.abort(), STUCK_MS);
     const alive = () => !run.abort.signal.aborted;
     try {
+      // On zoro-server (or sent there now, if it hasn't been): follow it there.
+      const rid = this.env.remote && !job.local ? await this.offload(id) : null;
+      if (rid) return await this.follow((await db.jobs.get(id)) ?? job, rid, run);
       await db.jobs.update(id, { status: 'working', step: job.read ? 'find' : 'read', offline: false, error: undefined });
       const key = this.env.key();
       if (!key) throw new AiError('No key.', 'key');
@@ -198,22 +306,7 @@ export class PhotoQueue {
         await db.jobs.update(id, { status: 'waiting', tries: (now.tries ?? 0) + 1 });
         return;
       }
-      if (!log.foods.length) {
-        await db.jobs.update(id, { status: 'failed', step: undefined, error: { kind: 'empty', title: 'No Food Found', message: 'Zoro couldn’t find any food in this photo.' } });
-        return;
-      }
-      // A menu lists dishes but says nothing about what you had.
-      if (!log.foods.some((f) => f.quantity > 0)) {
-        await db.jobs.update(id, { status: 'failed', step: undefined, error: { kind: 'empty', title: 'Nothing to Add', message: 'This looks like a menu. Take a photo of your food, receipt or order instead.' } });
-        return;
-      }
-      // Logged straight away: in Other (or the meal you picked it from), on the day printed on it
-      // or else the day you were on. Tap a food there to change it, or drag it to a meal.
-      const done: PhotoLog = { ...log, date: log.dated ? log.date : job.date, meal: job.meal && job.meal !== 'unsorted' ? job.meal : 'unsorted' };
-      if (!(await db.jobs.get(id))) return;
-      await this.env.add(done);
-      await this.remove(id);
-      this.env.onDone?.({ ...now, log: done });
+      await this.finish(now, log);
     } catch (err) {
       const now = await db.jobs.get(id);
       if (!now) return; // removed while it ran

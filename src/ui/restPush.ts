@@ -112,3 +112,9 @@ export function cancelRestPush() {
     .then((shown) => shown.forEach((n) => n.tag.startsWith('rest') && n.close()))
     .catch(() => undefined);
 }
+
+/** This phone's push subscription, for zoro-server to say a photo is done (when notifications are allowed). */
+export async function pushSubscription(): Promise<PushSubscriptionJSON | undefined> {
+  if (!restPushSupported() || Notification.permission !== 'granted') return undefined;
+  return (await subscription().catch(() => null))?.toJSON();
+}
