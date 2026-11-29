@@ -11,6 +11,7 @@ import {
   importAll,
   logFood,
   applyInboxItem,
+  quickAdd,
   logInboxFood,
   mergeBackup,
   saveHealthImport,
@@ -155,6 +156,31 @@ describe('store', () => {
     expect((await db.entries.toArray()).map((e) => e.inboxId)).toEqual(['b.json']);
     expect(await applyInboxItem('c.json', { kind: 'unlog', inboxId: 'a.json' }, db)).toBe(false);
     await expect(applyInboxItem('d.json', { kind: 'unlog' }, db)).rejects.toThrow();
+  });
+
+  it('swaps a logged food for a saved one, in its meal, once', async () => {
+    await quickAdd('Chicken Bowl (Chipotle)', { kcal: 995, protein: 54, carbs: 77, fat: 52 }, 'dinner', today(), db);
+    await quickAdd('Fried Rice', { kcal: 1480, protein: 30, carbs: 190, fat: 64 }, 'breakfast', today(), db);
+    const order = {
+      kind: 'replace',
+      date: today(),
+      name: 'Chicken Bowl (Chipotle)',
+      food: { kind: 'food', date: today(), meal: 'unsorted', quantity: 1, sourceId: 'usual-order', favorite: true, food: { name: 'Usual Order', serving: { label: '1 bowl', grams: 1218, macros: { kcal: 1335, protein: 65, carbs: 140, fat: 57, fiber: 33 } } } },
+    };
+    expect(await applyInboxItem('r.json', order, db)).toBe(true);
+    expect(await applyInboxItem('r.json', order, db)).toBe(false);
+    const entries = await db.entries.toArray();
+    expect(entries.map((e) => [e.name, e.meal])).toEqual([
+      ['Fried Rice', 'breakfast'],
+      ['Usual Order', 'dinner'],
+    ]);
+    const saved = await db.foods.filter((f) => f.name === 'Usual Order').toArray();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ favorite: true, sourceId: 'usual-order', source: 'custom' });
+    // Sent again another day, it's the same saved food.
+    await applyInboxItem('r2.json', { ...order, date: '2026-11-29', food: { ...order.food, date: '2026-11-29' } }, db);
+    expect(await db.foods.filter((f) => f.name === 'Usual Order').count()).toBe(1);
+    await expect(applyInboxItem('bad.json', { ...order, food: { kind: 'note' } }, db)).rejects.toThrow();
   });
 
   it('ties an unfinished workout to its own day', async () => {

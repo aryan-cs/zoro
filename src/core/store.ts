@@ -272,6 +272,9 @@ export interface InboxFood {
   food: { name: string; brand?: string; serving: { label: string; grams?: number; macros: Macros } };
   /** The page or PDF its nutrition came from. */
   source?: string;
+  /** Keep it as one of your foods under this id (sent again, it updates the same one), and star it. */
+  sourceId?: string;
+  favorite?: boolean;
 }
 
 /** Whether `item` is a food to log, in the inbox's shape. */
@@ -291,8 +294,13 @@ export function isInboxFood(item: unknown): item is InboxFood {
 }
 
 /** Log one inbox-shaped food (as one serving's worth times its quantity). */
-function logInboxShaped(f: InboxFood, db: ZoroDB): Promise<number> {
+async function logInboxShaped(f: InboxFood, db: ZoroDB): Promise<number> {
   const food: FoodItem = { name: f.food.name, brand: f.food.brand, serving: f.food.serving, source: 'custom', url: f.source, updatedAt: Date.now() };
+  if (f.sourceId) food.sourceId = f.sourceId;
+  if (f.favorite) {
+    food.id = await upsertFood(food, db);
+    await db.foods.update(food.id, { favorite: true });
+  }
   return logFood({ food, quantity: f.quantity, unit: 'serving', meal: f.meal, date: f.date }, db);
 }
 
@@ -323,8 +331,34 @@ export interface InboxUnlog {
   inboxId: string;
 }
 
-/** Apply one inbox file: log a food, or take one back. Throws if it's neither. */
+/**
+ * Swaps what's logged under one name on a day for another food (say, a photo's guess at a meal for
+ * your usual order, saved as one of your foods). It goes in the meal the old one was in, unless
+ * there was none. Older versions of the app don't know it and leave the file alone.
+ */
+export interface InboxReplace {
+  kind: 'replace';
+  date: ISODate;
+  /** The logged food(s) to take out, by name as shown ("Chicken Bowl (Chipotle)"). */
+  name: string;
+  food: InboxFood;
+}
+
+/** Apply one inbox file: log a food, swap one for another, or take one back. Throws if it's none of these. */
 export async function applyInboxItem(id: string, item: unknown, db: ZoroDB = getDB()): Promise<boolean> {
+  const r = item as InboxReplace;
+  if (r?.kind === 'replace') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || typeof r.name !== 'string' || !r.name || !isInboxFood(r.food)) throw new Error('Not an inbox item.');
+    if (await db.entries.filter((e) => e.inboxId === id).first()) return false;
+    const old = (await entriesFor(r.date, db)).filter((e) => e.name === r.name);
+    const meal = old[0]?.meal ?? r.food.meal;
+    await db.transaction('rw', db.entries, db.foods, async () => {
+      await db.entries.bulkDelete(old.map((e) => e.id!));
+      const entryId = await logInboxShaped({ ...r.food, date: r.date, meal }, db);
+      await db.entries.update(entryId, { inboxId: id });
+    });
+    return true;
+  }
   const u = item as InboxUnlog;
   if (u?.kind !== 'unlog') return logInboxFood(id, item, db);
   if (typeof u.inboxId !== 'string' || !u.inboxId) throw new Error('Not an inbox item.');
