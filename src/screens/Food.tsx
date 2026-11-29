@@ -129,16 +129,23 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
     if (!el) return;
     const page = el.closest<HTMLElement>('.k-page') ?? el;
     let timer = 0;
-    let start: { x: number; y: number; row: HTMLElement; id: number; offsetY: number } | null = null;
+    let start: { x: number; y: number; row: HTMLElement; id: number; offsetY: number; touch: number } | null = null;
     let ghost: HTMLElement | null = null;
     let active = false;
     let current: Drop | null = null;
     let suppressClick = false;
-    // Every place the food could land, measured once as it lifts: a meal, its place among that
-    // meal's foods, and where the gap's top would be there (from the top of the list). The gap only
-    // ever pushes down what's below it, so where it starts doesn't depend on where it was before.
-    let slots: { meal: Meal; index: number; y: number }[] = [];
+    // Each meal's card as it would be with the lifted food taken out (and No Items in its meal if
+    // that was its only food), measured once as it lifts, from the top of the list: where the card
+    // starts and ends, the middle of each of its foods, and where the gap's top would be before
+    // each place. The gap only ever pushes down what's below it, so none of this depends on where
+    // the gap is now, and the spot never flickers between two places.
+    let zones: { meal: Meal; top: number; bottom: number; mids: number[]; gapTops: number[] }[] = [];
     let landY: number | null = null;
+    // The height of a No Items row (an empty meal's card shows one where the gap would go).
+    let emptyH = 44;
+    // Where the finger is, for scrolling at the edges while it's held still.
+    let fingerY = 0;
+    let edgeFrame = 0;
 
     const move = (next: Drop) => {
       if (current && next.meal === current.meal && next.index === current.index) return;
@@ -146,43 +153,91 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       snapshot();
       setDrop(next);
     };
-    /** The places it could land, with the dragged row (`id`, `h` tall) taken out of the list. */
     const measure = (id: number, h: number) => {
       const base = el.getBoundingClientRect().top;
       const empty = el.querySelector<HTMLElement>('.meal-row.is-empty')?.getBoundingClientRect().height ?? 44;
-      const out: typeof slots = [];
-      let shift = 0; // how far everything below the dragged row moves up once it's out
+      emptyH = empty;
+      const out: typeof zones = [];
+      let shift = 0; // how far everything below the lifted row moves up once it's out
       el.querySelectorAll<HTMLElement>('[data-meal]').forEach((section) => {
+        if (section.hidden) return;
         const meal = section.dataset.meal as Meal;
+        const card = section.querySelector<HTMLElement>('.meal-card')!.getBoundingClientRect();
         const head = section.querySelector<HTMLElement>('.meal-row.is-head')!.getBoundingClientRect();
         const rows = [...section.querySelectorAll<HTMLElement>('[data-entry-id]')];
         const dragged = rows.find((r) => Number(r.dataset.entryId) === id);
         const draggedTop = dragged?.getBoundingClientRect().top ?? Infinity;
         const others = rows.filter((r) => r !== dragged);
-        out.push({ meal, index: 0, y: head.bottom - base + shift });
-        others.forEach((row, k) => {
+        const top = card.top - base + shift;
+        const mids: number[] = [];
+        const gapTops = [head.bottom - base + shift];
+        for (const row of others) {
           const b = row.getBoundingClientRect();
-          out.push({ meal, index: k + 1, y: b.bottom - base + shift - (b.top > draggedTop ? h : 0) });
-        });
+          const up = b.top > draggedTop ? h : 0;
+          mids.push((b.top + b.bottom) / 2 - base + shift - up);
+          gapTops.push(b.bottom - base + shift - up);
+        }
         // Its meal loses the row, and shows No Items if that was its only food.
-        if (dragged) shift += (others.length ? 0 : empty) - h;
+        const lost = dragged ? h - (others.length ? 0 : empty) : 0;
+        out.push({ meal, top, bottom: card.bottom - base + shift - lost, mids, gapTops });
+        shift -= lost;
       });
       return out;
     };
-    /** Where it would land: the place whose gap starts nearest the top of the lifted row. */
+    /**
+     * Where it would land, as in iOS's reorderable lists: the meal whose card the middle of the
+     * lifted row is over (or the nearest, between cards), before the first of its foods whose
+     * middle is still below that.
+     */
     const spotAt = (ghostTop: number, id: number, height: number): Drop | null => {
-      if (!slots.length) return null;
-      const y = ghostTop - el.getBoundingClientRect().top;
-      let best = slots[0];
-      for (const s of slots) if (Math.abs(s.y - y) < Math.abs(best.y - y)) best = s;
-      landY = best.y;
-      return { id, meal: best.meal, index: best.index, height };
+      if (!zones.length) return null;
+      const v = ghostTop + height / 2 - el.getBoundingClientRect().top;
+      // The places were measured without the gap; what's below the open gap is drawn lower by it
+      // (less the No Items row it stands in for, in an empty meal). Over the gap itself, it stays.
+      let cy = v;
+      if (current && landY != null) {
+        if (v >= landY && v <= landY + height) return current;
+        const z = zones.find((x) => x.meal === current!.meal);
+        if (v > landY + height) cy = v - (z && !z.mids.length ? height - emptyH : height);
+      }
+      let zone = zones[0];
+      let best = Infinity;
+      for (const z of zones) {
+        const d = cy < z.top ? z.top - cy : cy > z.bottom ? cy - z.bottom : 0;
+        if (d < best) {
+          best = d;
+          zone = z;
+        }
+      }
+      const index = zone.mids.filter((m) => m < cy).length;
+      landY = zone.gapTops[index];
+      return { id, meal: zone.meal, index, height };
+    };
+    /** Follow the finger: the lifted row under it, and the gap where it would land. */
+    const follow = () => {
+      if (!start || !ghost) return;
+      const top = fingerY - start.offsetY;
+      ghost.style.top = `${top}px`;
+      const spot = spotAt(top, start.id, current?.height ?? 52);
+      if (spot) move(spot);
+    };
+    /** Near the top or bottom edge, the page scrolls on its own (also with the finger held still). */
+    const edge = () => {
+      if (!active) return;
+      const step = fingerY < 140 ? -8 : fingerY > window.innerHeight - 160 ? 8 : 0;
+      if (step) {
+        const before = page.scrollTop;
+        page.scrollTop += step;
+        if (page.scrollTop !== before) follow();
+      }
+      edgeFrame = requestAnimationFrame(edge);
     };
     const cleanup = () => {
       window.clearTimeout(timer);
+      cancelAnimationFrame(edgeFrame);
       start = null;
       active = false;
-      slots = [];
+      zones = [];
       landY = null;
     };
     const activate = () => {
@@ -193,7 +248,8 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       navigator.vibrate?.(10);
       const r = start.row.getBoundingClientRect();
       start.offsetY = start.y - r.top;
-      slots = measure(entry.id!, r.height);
+      fingerY = start.y;
+      zones = measure(entry.id!, r.height);
       ghost = start.row.cloneNode(true) as HTMLElement;
       ghost.removeAttribute('data-flip');
       ghost.classList.add('meal-drag-ghost');
@@ -203,20 +259,27 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       const same = entriesRef.current.filter((e) => e.meal === entry.meal && e.id !== entry.id).sort((a, b) => sortKey(a) - sortKey(b));
       const index = same.filter((e) => sortKey(e) < sortKey(entry)).length;
       current = null;
-      landY = slots.find((s) => s.meal === entry.meal && s.index === index)?.y ?? null;
+      landY = zones.find((z) => z.meal === entry.meal)?.gapTops[index] ?? null;
       move({ id: entry.id!, meal: entry.meal, index, height: r.height });
+      edgeFrame = requestAnimationFrame(edge);
     };
 
+    // The finger that started it: a second finger on the screen doesn't move it or drop it.
+    const ours = (list: TouchList) => (start ? [...list].find((t) => t.identifier === start!.touch) : undefined);
     const onStart = (e: TouchEvent) => {
+      // A drag that never heard its finger lift (a touch iOS cancelled without telling): put it back
+      // first, so this touch can't carry it on from where it was.
+      if ((ghost || start) && e.touches.length === 1) onCancel();
       const row = (e.target as Element).closest<HTMLElement>('[data-entry-id]');
       if (!row || e.touches.length !== 1 || ghost) return;
       const t = e.touches[0];
-      start = { x: t.clientX, y: t.clientY, row, id: Number(row.dataset.entryId), offsetY: 0 };
+      start = { x: t.clientX, y: t.clientY, row, id: Number(row.dataset.entryId), offsetY: 0, touch: t.identifier };
       timer = window.setTimeout(activate, 380);
     };
     const onMove = (e: TouchEvent) => {
       if (!start) return;
-      const t = e.touches[0];
+      const t = ours(e.touches);
+      if (!t) return;
       if (!active) {
         // Moved before the hold finished: it's a scroll, not a drag.
         if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) cleanup();
@@ -225,15 +288,17 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       e.preventDefault();
       // Not a swipe between tabs as well.
       e.stopPropagation();
-      const top = t.clientY - start.offsetY;
-      if (ghost) ghost.style.top = `${top}px`;
-      const spot = spotAt(top, start.id, current?.height ?? 52);
-      if (spot) move(spot);
-      // Scroll when dragging near the top or bottom edge.
-      if (t.clientY < 140) page.scrollTop -= 10;
-      else if (t.clientY > window.innerHeight - 160) page.scrollTop += 10;
+      fingerY = t.clientY;
+      follow();
     };
-    const onEnd = () => {
+    const onEnd = (e: TouchEvent) => {
+      const t = ours(e.changedTouches);
+      if (start && !t) return; // another finger lifted
+      if (active && t) {
+        // Where the finger let go decides it (the page may have scrolled since it last moved).
+        fingerY = t.clientY;
+        follow();
+      }
       if (active && current && ghost) {
         const d = current;
         const g = ghost;
@@ -265,6 +330,11 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
       setDrop(null);
       cleanup();
     };
+    // Only the dragging finger's cancel ends the drag.
+    const onTouchCancel = (e: TouchEvent) => {
+      if (start && !ours(e.changedTouches)) return;
+      onCancel();
+    };
     const onClick = (e: MouseEvent) => {
       if (!suppressClick) return;
       e.stopPropagation();
@@ -274,14 +344,14 @@ function useMealDrag(root: RefObject<HTMLDivElement | null>, entries: FoodEntry[
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd);
-    el.addEventListener('touchcancel', onCancel);
+    el.addEventListener('touchcancel', onTouchCancel);
     el.addEventListener('click', onClick, true);
     return () => {
       onCancel();
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
-      el.removeEventListener('touchcancel', onCancel);
+      el.removeEventListener('touchcancel', onTouchCancel);
       el.removeEventListener('click', onClick, true);
     };
   }, [root, snapshot]);
@@ -420,7 +490,13 @@ export function FoodScreen() {
         {MEALS.map((m) => {
           const items = shown.filter((e) => e.meal === m.id && e.id !== drop?.id);
           const gapHere = drop?.meal === m.id;
-          if (m.id === 'unsorted' && items.length === 0 && !gapHere) return null;
+          // The dragged row itself stays in the page, hidden: iOS keeps sending the touch to the
+          // element you first touched, and once that's gone from the page the drag stops hearing it.
+          const dragged = drop ? shown.find((e) => e.id === drop.id && e.meal === m.id) : undefined;
+          // Other shows only when it has foods (or the gap). Dragging its last food elsewhere hides
+          // the card but keeps it in the page, holding that row.
+          const hide = m.id === 'unsorted' && items.length === 0 && !gapHere;
+          if (hide && !dragged) return null;
           const kcal = sumEntries(items).kcal;
           const row = (e: FoodEntry, hidden = false) => (
             <button
@@ -438,12 +514,9 @@ export function FoodScreen() {
           const rows: ReactNode[] = items.map((e) => row(e));
           // The gap where the dragged food would land.
           if (drop && gapHere) rows.splice(drop.index, 0, <div key="gap" data-placeholder className="meal-row is-gap" style={{ height: drop.height }} />);
-          // The dragged row itself stays in the page, hidden: iOS keeps sending the touch to the
-          // element you first touched, and a removed one would end the drag.
-          const dragged = drop ? shown.find((e) => e.id === drop.id && e.meal === m.id) : undefined;
           if (dragged) rows.push(row(dragged, true));
           return (
-            <div key={m.id} data-meal={m.id} className="meal-gap">
+            <div key={m.id} data-meal={m.id} className="meal-gap" hidden={hide}>
               <div className="meal-card" data-flip={`c${m.id}`}>
                 <div className="meal-row is-head" data-flip={`h${m.id}`}>
                   <span className="meal-row-title">{m.label}</span>
