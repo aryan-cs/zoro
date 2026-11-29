@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AiError, type GenerateResult } from './gemini';
-import type { PhotoDeps, PhotoLog } from './photoLog';
+import { mealForHour, type PhotoDeps, type PhotoLog } from './photoLog';
 import { canWait, jobName, LATER_MIN, MAX_TRIES, PhotoDB, PhotoQueue, type PhotoJob, type QueueEnv } from './photoQueue';
 
 const reply = (o: unknown): GenerateResult => ({ text: JSON.stringify(o), urls: [], sources: [], model: 'test' });
@@ -59,15 +59,25 @@ beforeEach(() => {
 });
 
 describe('photo queue', () => {
-  it('reads a photo in the background and logs its foods into Other', async () => {
+  it('reads a photo in the background and logs its foods into the meal for when it was taken', async () => {
     const q = makeQueue();
     const id = await q.add(image, 'data:thumb', '2026-11-20');
     expect(await db.images.get(id)).toMatchObject(image);
     await until(db, id, gone);
-    // No date on the photo: the day you were on.
-    expect(env.added).toMatchObject([{ date: '2026-11-20', meal: 'unsorted', foods: [{ quantity: 1, food: { name: 'Chicken Bowl' } }] }]);
+    // No date on the photo: the day you were on. No time on it: the meal for when it was taken.
+    expect(env.added).toMatchObject([{ date: '2026-11-20', meal: mealForHour(new Date().getHours()), foods: [{ quantity: 1, food: { name: 'Chicken Bowl' } }] }]);
     expect(env.done.map((j) => j.id)).toEqual([id]);
     expect(await db.images.count()).toBe(0);
+  });
+
+  it('logs into the meal for the time printed on it: 9:46 am is breakfast, 3:30 pm a snack', async () => {
+    for (const [time, meal] of [['09:46', 'breakfast'], ['15:30', 'snack'], ['19:05', 'dinner'], ['23:40', 'snack']]) {
+      const q = makeQueue();
+      generate = async () => reply({ kind: 'order', restaurant: 'Example Chicken', time, items: [BOWL] });
+      const id = await q.add(image, 'data:thumb', '2026-11-20');
+      await until(db, id, gone);
+      expect(env.added.at(-1)?.meal, time).toBe(meal);
+    }
   });
 
   it('logs into the meal you picked the photo from', async () => {

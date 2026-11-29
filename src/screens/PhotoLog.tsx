@@ -43,7 +43,7 @@ const isLater = (job: PhotoJob) => job.status === 'waiting' && !!job.retryAt && 
 /**
  * Photos being read, on Food between the rings and Breakfast: each its own capsule (a one-row
  * card, like a Settings toggle row) with the step it's on and Apple's spinner. You can keep using
- * the app meanwhile. Once read, its foods go into Other and the capsule goes; one that couldn't be
+ * the app meanwhile. Once read, its foods go into the meal for its time and the capsule goes; one that couldn't be
  * read stays, with a red alert.
  */
 export function PhotoQueue({ onOpen }: { onOpen: (id: number) => void }) {
@@ -113,11 +113,11 @@ export function PhotoJobSheet({ id, onClose }: { id: number | null; onClose: () 
             footer={
               job.status === 'waiting'
                 ? isLater(job)
-                  ? `Queued for later: Zoro tries again at ${at(job.retryAt!)}, and keeps trying until it works. The foods then go into Other.`
+                  ? `Queued for later: Zoro tries again at ${at(job.retryAt!)}, and keeps trying until it works. The foods then go into the meal for when it was ordered or taken.`
                   : job.offline
                     ? 'Waiting for a connection. Zoro picks up where it left off.'
                     : 'Waiting for the photos before it.'
-                : 'You can close this and keep using Zoro. When it’s done, the foods go into Other.'
+                : 'You can close this and keep using Zoro. When it’s done, the foods go into the meal for when it was ordered or taken.'
             }
           >
             <Progress step={job.status === 'working' ? job.step : undefined} brand={job.brand} />

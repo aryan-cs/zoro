@@ -15,6 +15,7 @@ import { useFileCancel } from '../ui/photo';
 import { AmountSheet, QuickAddSheet } from './AddFood';
 import { PhotoJobSheet, PhotoQueue } from './PhotoLog';
 import { useNav } from '../ui/nav';
+import { mealAt } from '../core/photoLog';
 import { useScanner } from '../ui/Scanner';
 import { SPRING_TOKENS, springEasing } from '../ui/motion';
 
@@ -392,7 +393,7 @@ export function FoodScreen() {
   );
   const drop = useMealDrag(listRef, shown, place);
 
-  // Scan: add one serving straight to Other. Unknown barcodes open New Food with it filled in.
+  // Scan: add one serving straight to the meal for the time of day. Unknown barcodes open New Food with it filled in.
   const onCode = useCallback(
     async (code: string) => {
       try {
@@ -402,7 +403,7 @@ export function FoodScreen() {
           nav.push({ name: 'addFood', date, barcode: code });
           return;
         }
-        await logFood({ food, quantity: food.serving ? 1 : 100, unit: food.serving ? 'serving' : 'g', meal: 'unsorted', date }, db);
+        await logFood({ food, quantity: food.serving ? 1 : 100, unit: food.serving ? 'serving' : 'g', meal: mealAt(), date }, db);
         toast(`Added ${food.name}`);
       } catch {
         toast('Couldn’t look that up. Check your connection.');
@@ -554,7 +555,7 @@ export function FoodScreen() {
           // iOS's own picker (Photo Library, Take Photo, Choose File) opens over this menu, which
           // waits behind it until a photo is picked or the picker is dismissed.
           { label: 'Log from Photo', icon: <Sym name="camera" size={16} />, onClick: pickPhoto, submenu: true, keepOpen: !!aiKey() },
-          { label: 'Quick Add Calories', icon: <Sym name="bolt.fill" size={16} />, onClick: () => setQuick(true) },
+          { label: 'Quick Add Calories', icon: <Sym name="bolt.fill" size={16} />, onClick: () => (setQuickMeal(mealAt()), setQuick(true)) },
         ]}
       />
       <QuickAddSheet

@@ -11,7 +11,7 @@ import type { ISODate, Meal } from './types';
  * database from your logs, so photos never go into the backup.
  */
 
-/** A photo leaves the queue once it's read: its foods are logged, into Other. */
+/** A photo leaves the queue once it's read: its foods are logged, into the meal for its time. */
 export type JobStatus = 'waiting' | 'working' | 'failed';
 
 export interface PhotoJob {
@@ -243,9 +243,10 @@ export class PhotoQueue {
     if (!log.foods.length) return fail({ kind: 'empty', title: 'No Food Found', message: 'Zoro couldn’t find any food in this photo.' });
     // A menu lists dishes but says nothing about what you had.
     if (!log.foods.some((f) => f.quantity > 0)) return fail({ kind: 'empty', title: 'Nothing to Add', message: 'This looks like a menu. Take a photo of your food, receipt or order instead.' });
-    // Logged straight away: in Other (or the meal you picked it from), on the day printed on it
-    // or else the day you were on. Tap a food there to change it, or drag it to a meal.
-    const done: PhotoLog = { ...log, date: log.dated ? log.date : now.date, meal: now.meal && now.meal !== 'unsorted' ? now.meal : 'unsorted' };
+    // Logged straight away: in the meal you picked it from, else the one for the time printed on
+    // it or when you took it (breakfast in the morning, a snack late at night: mealForHour), on the
+    // day printed on it or else the day you were on. Tap a food to change it, or drag it to a meal.
+    const done: PhotoLog = { ...log, date: log.dated ? log.date : now.date, meal: now.meal && now.meal !== 'unsorted' ? now.meal : log.meal };
     if (!(await db.jobs.get(id))) return;
     await this.env.add(done);
     await this.remove(id);

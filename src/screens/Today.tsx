@@ -10,15 +10,13 @@ import { hrMin } from '../core/say';
 import { Bar, db, FITNESS, FitCard, fmt, Header, IconBtn, LogBtn, NumberPrompt, RING_GRADIENT, RingSummary, useHoldInfo, useSettings, useToast } from '../ui/kit';
 import { Sym } from '../ui/Sym';
 import { useNav } from '../ui/nav';
+import { mealAt } from '../core/photoLog';
 
 export const longDate = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
 
 /** The meal you're most likely logging right now. */
-export function mealNow(): Meal {
-  const h = new Date().getHours();
-  return h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack';
-}
+export const mealNow = (): Meal => mealAt();
 
 /** A goal in hours: "8h", or "7h 30m" when it isn't whole. */
 const hours = (min: number) => `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ''}`;

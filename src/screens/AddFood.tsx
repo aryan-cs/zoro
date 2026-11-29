@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { mealAt } from '../core/photoLog';
 import { Block, Dialog, DialogButton, ListItem, Page, Preloader } from 'konsta/react';
 import { createPortal } from 'react-dom';
 import { SearchField } from '../ui/bars';
@@ -20,7 +21,7 @@ const num = (s: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** "Meal  Other ⌃⌄": optional; food without a meal goes to Other. */
+/** "Meal  Lunch ⌃⌄": starts on the meal for the time of day; food without a meal goes to Other. */
 function MealRow({ value, onChange }: { value: Meal; onChange: (m: Meal) => void }) {
   return (
     <ListItem
@@ -318,7 +319,8 @@ export function QuickAddSheet({ opened, meal, onMeal, date, onClose, onDone }: {
 
 export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Meal; date: ISODate; barcode?: string }) {
   const nav = useNav();
-  const [meal, setMeal] = useState<Meal>(initialMeal ?? 'unsorted');
+  // The meal you came from, else the one for the time of day.
+  const [meal, setMeal] = useState<Meal>(initialMeal ?? mealAt());
   const toast = useToast();
   const settings = useSettings();
   const [q, setQ] = useState('');

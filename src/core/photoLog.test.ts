@@ -41,7 +41,7 @@ const at = (iso: string) => () => new Date(iso);
 
 describe('photo log helpers', () => {
   it('picks the meal from the hour', () => {
-    expect([2, 7, 11, 13, 15, 19, 21, 23].map(mealForHour)).toEqual(['snack', 'breakfast', 'lunch', 'lunch', 'dinner', 'dinner', 'snack', 'snack']);
+    expect([2, 7, 11, 13, 15, 16, 17, 19, 21, 22, 23].map(mealForHour)).toEqual(['snack', 'breakfast', 'lunch', 'lunch', 'snack', 'snack', 'dinner', 'dinner', 'dinner', 'snack', 'snack']);
   });
 
   it('reads JSON out of a fenced or chatty reply', () => {

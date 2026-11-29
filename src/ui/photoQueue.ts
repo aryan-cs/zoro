@@ -53,7 +53,7 @@ const server: RemoteEnv = {
   forget: async (id) => void (await fetch(`${PHOTO_URL}/${id}`, { method: 'DELETE', keepalive: true })),
 };
 
-/** "Added Example Teriyaki to Other" (with the day, when it isn't today). */
+/** "Added Example Teriyaki to Lunch" (with the day, when it isn't today). */
 export function doneMessage(job: PhotoJob): string {
   const date = job.log?.date;
   const day = date && date !== today() ? ` on ${new Date(`${date}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}` : '';

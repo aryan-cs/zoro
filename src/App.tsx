@@ -113,7 +113,7 @@ function DayIcon({ day }: { day: number }) {
 }
 
 /**
- * Photos are read in the background (ui/photoQueue) and their foods go into Other; a toast says
+ * Photos are read in the background (ui/photoQueue) and their foods go into the meal for their time; a toast says
  * so wherever you are. Food's tab shows how many photos couldn't be read.
  */
 function PhotoDone() {

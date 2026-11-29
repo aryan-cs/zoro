@@ -74,10 +74,16 @@ export interface PhotoDeps {
 
 // ---------- Small helpers ----------
 
-/** Breakfast before 11, lunch until 3, dinner until 9; late night and small hours are snacks. */
+/**
+ * The meal for a time of day: breakfast from 4 to 11, lunch until 3, a snack between lunch and
+ * dinner (3 to 5), dinner until 10, and late night snacks.
+ */
 export function mealForHour(h: number): Meal {
-  return h < 4 ? 'snack' : h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack';
+  return h < 4 ? 'snack' : h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 17 ? 'snack' : h < 22 ? 'dinner' : 'snack';
 }
+
+/** The meal for right now (or a given moment), by mealForHour. */
+export const mealAt = (d: Date = new Date()): Meal => mealForHour(d.getHours());
 
 /** The first JSON object in a reply (it may come wrapped in a code fence or a sentence). */
 export function parseJson(text: string): unknown {
