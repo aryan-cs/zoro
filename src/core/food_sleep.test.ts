@@ -234,6 +234,17 @@ describe('Apple Health daily step totals (Connect Zoro to Health, Group by Day)'
     expect(steps.find((d) => d.date === '2026-11-26')).toEqual({ date: '2026-11-26', steps: 0 });
   });
 
+  it('reads a later run of the day: yesterday’s and today’s totals, no sleep', () => {
+    // Sent by the shortcut in the iOS 27 Simulator on a later run (fixtures/health-later-1.txt).
+    const text = readFileSync(new URL('./fixtures/health-later-1.txt', import.meta.url), 'utf8') as string;
+    const found = parseHealthImport(text);
+    expect(found.nights).toEqual([]);
+    expect(found.steps).toEqual([
+      { date: '2026-11-28', steps: 1000 },
+      { date: '2026-11-29', steps: 0 },
+    ]);
+  });
+
   it('reads a 200-day Bring In: sleep on its own, then three back-to-back 99-day parts', () => {
     // Sent by the shortcut in the iOS 27 Simulator with 200 as its input (fixtures/health-200d-*.txt).
     const texts = [0, 1, 2, 3].map((n) => readFileSync(new URL(`./fixtures/health-200d-${n}.txt`, import.meta.url), 'utf8') as string);

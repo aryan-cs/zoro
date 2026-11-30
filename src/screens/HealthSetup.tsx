@@ -8,9 +8,10 @@ import { useSync } from '../ui/sync';
 
 /**
  * Apple Health, on its own: a Shortcuts automation runs Connect Zoro to Health (scripts/make-health-shortcut.py)
- * when an app you open every morning opens. Once a day it sends the last two days' sleep and each
- * day's step total for the last 99 days (Health's own totals) through the backup repo for Zoro to
- * bring in (src/ui/healthSync.ts); later runs that day stop at once. iOS doesn't let an app add an
+ * when apps you open often are opened. The first run of the day sends the last two days' sleep and
+ * each day's step total for the last 99 days (Health's own totals) through the backup repo for Zoro
+ * to bring in (src/ui/healthSync.ts); each later run sends yesterday's and today's totals (at most
+ * every 10 minutes), so today's steps keep up through the day. iOS doesn't let an app add an
  * automation, so this walks you through making it once. Bring In runs it now for as far back as
  * you choose (it takes the number of days as its input).
  */
@@ -99,7 +100,7 @@ export function HealthSetupScreen() {
       </Section>
       <Section
         title="Bring In Now"
-        footer="Your steps for as far back as you choose, as Apple Health counts them, and the last two nights’ sleep. Apple Health lets a shortcut send 100 days at a time, so longer spans come in parts; your iPhone may ask you to allow each one. Every morning the automation brings in the last 99 days on its own."
+        footer="Your steps for as far back as you choose, as Apple Health counts them, and the last two nights’ sleep. Apple Health lets a shortcut send 100 days at a time, so longer spans come in parts; your iPhone may ask you to allow each one. Every morning the automation brings in the last 99 days on its own, then today’s steps each time it runs."
       >
         <Row
           title="Steps From"
@@ -141,10 +142,10 @@ export function HealthSetupScreen() {
       <Section
         keep
         title="2. Make the Automation"
-        footer="It runs once a day, the first time you open that app after 5 AM; opening it again that day does nothing. It waits for you to open an app because Apple Health can’t be read while your iPhone is locked."
+        footer="The first time it runs after 5 AM, it brings in last night’s sleep and your recent steps. After that, each time one of those apps opens, it brings in today’s steps so far (at most every 10 minutes), so the more apps you pick, the closer Zoro keeps up. It waits for you to open an app because Apple Health can’t be read while your iPhone is locked."
       >
         <Cell className="py-2.5 text-[15px]">
-          In Shortcuts, tap Automation, then +. Choose App, pick an app you open every morning (Messages, say) and choose Is Opened. Then choose Run Immediately, turn off Notify When Run, and pick Connect Zoro to Health.
+          In Shortcuts, tap Automation, then +. Choose App, pick the apps you open most through the day (Messages, Safari, Instagram, say) and choose Is Opened. Then choose Run Immediately, turn off Notify When Run, and pick Connect Zoro to Health.
         </Cell>
       </Section>
       <Section keep title="3. Allow Apple Health" footer="Your iPhone asks once to let it read your sleep and steps, and to keep a note of the day it last ran. After that, nothing to tap.">

@@ -7,9 +7,12 @@ name it's added under). Nothing personal is in it: adding it asks for the backup
 (Import Questions), which stay on that iPhone.
 
 Two ways it runs:
-- The automation (when an app you open every morning opens: Apple Health can't be read while the
-  iPhone is locked), with no input: once a day (the first run after 5 AM; a note in the Shortcuts
-  folder, Zoro Health 2.txt, remembers the day), the last 99 days of steps (today included).
+- The automation (when apps you open often are opened: Apple Health can't be read while the
+  iPhone is locked), with no input. The first run of the day (after 5 AM; a note in the Shortcuts
+  folder, Zoro Health 2.txt, remembers the day) sends the last two nights' sleep and the last 99
+  days of steps (today included). Each later run that day sends just yesterday's and today's step
+  totals, so today's count keeps up as you walk, at most every 10 minutes (a second note, Zoro
+  Health Steps.txt, keeps when it last sent, as yyyyMMddHHmm, a number that grows with the time).
 - From Zoro's Apple Health screen, with a number of days as its input (Bring In): straight away,
   that many days of steps (src/screens/HealthSetup.tsx).
 
@@ -32,8 +35,9 @@ Filter operators, as Shortcuts stores them: 1001 is "is in the last", 1002 is "i
 Morning Report gallery shortcut; checked in the Simulator, where 1000 is "is in the next").
 
 Testing (the Simulator has no iCloud Drive and no key): ZORO_SHORTCUT_OUT=<path> writes there
-instead, ZORO_SHORTCUT_API=<url> sends to that instead of https://api.github.com/repos/, and
-ZORO_SHORTCUT_NO_MARK=1 leaves out the once-a-day note.
+instead, ZORO_SHORTCUT_API=<url> sends to that instead of https://api.github.com/repos/,
+ZORO_SHORTCUT_NO_MARK=1 leaves out the once-a-day note, and ZORO_SHORTCUT_FAKE_MARKS=<day>,<sent>
+reads the two notes as those texts instead (and saves nothing), to try the later runs.
 """
 import os
 import plistlib
@@ -45,6 +49,7 @@ from pathlib import Path
 
 API = os.environ.get('ZORO_SHORTCUT_API', 'https://api.github.com/repos/')
 NO_MARK = os.environ.get('ZORO_SHORTCUT_NO_MARK') == '1'
+FAKE_MARKS = os.environ.get('ZORO_SHORTCUT_FAKE_MARKS')  # "<day>,<sent>": the notes' texts, for testing
 OBJ = '￼'
 
 IN_THE_LAST = 1001
@@ -56,6 +61,8 @@ CHUNK = 99  # days of steps per send: under iOS's 100 Health items per action
 DAILY = CHUNK - 1  # days back a morning run sends: 98, so 99 with today, in one send
 SENDS = 8  # sends of steps at most: 8 × 99 days, about 2 years
 MARK_FILE = 'Zoro Health 2.txt'  # in the Shortcuts folder: the day the automation last ran
+SENT_FILE = 'Zoro Health Steps.txt'  # in the Shortcuts folder: when a later run last sent today's steps
+EVERY = 10  # minutes at least between later runs' sends
 
 
 def uid() -> str:
@@ -201,15 +208,56 @@ actions: list[dict] = [
     set_var('Days', output(NUM, 'Number')),
     otherwise(ASK),
 ]
+
+
+def note(u: str, name: str, fake: str | None) -> dict:
+    """Open a note in the Shortcuts folder (nothing if it isn't there), or, testing, a stand-in text."""
+    if fake is not None:
+        return act('gettext', UUID=u, WFTextActionText=fake)
+    return act('documentpicker.open', UUID=u, WFGetFilePath=name, WFFileErrorIfNotFound=False, WFShowFilePicker=False)
+
+
+def note_out(u: str, fake: str | None) -> dict:
+    return output(u, 'Text' if fake is not None else 'File')
+
+
+def save_note(text: dict, name: str) -> list[dict]:
+    return [] if FAKE_MARKS else [act('documentpicker.save', WFInput=attach(text), WFAskWhereToSave=False, WFFileDestinationPath=name, WFSaveFileOverwrite=True)]
+
+
+def steps_now() -> list[dict]:
+    """A later run of the day: yesterday's and today's step totals, at most every EVERY minutes."""
+    ago, ago_t, ago_n, sent, sent_n, now_t, wait, today = (uid() for _ in range(8))
+    fake = FAKE_MARKS.split(',', 1)[1] if FAKE_MARKS else None
+    return [
+        act('adjustdate', UUID=ago, WFAdjustOperation='Subtract', WFDuration={'Value': {'Unit': 'min', 'Magnitude': str(EVERY)}, 'WFSerializationType': 'WFQuantityFieldValue'}, WFDate=tokens(now)),
+        act('gettext', UUID=ago_t, WFTextActionText=tokens(fmt(output(ago, 'Adjusted Date'), 'yyyyMMddHHmm'))),
+        act('detect.number', UUID=ago_n, WFInput=attach(output(ago_t, 'Text'))),
+        note(sent, SENT_FILE, fake),
+        act('detect.number', UUID=sent_n, WFInput=attach(note_out(sent, fake))),
+        # Sent less than EVERY minutes ago: nothing new enough to send.
+        if_start(wait, output(sent_n, 'Number'), GREATER, WFNumberValue=attach(output(ago_n, 'Number'))),
+        act('exit'),
+        if_end(wait),
+        find(today, 'Steps', 1, group='Day'),
+        *send(steps_text(today), 1),
+        act('gettext', UUID=now_t, WFTextActionText=tokens(fmt(now, 'yyyyMMddHHmm'))),
+        *save_note(output(now_t, 'Text'), SENT_FILE),
+        act('exit'),
+    ]
+
+
 if not NO_MARK:
+    fake_day = FAKE_MARKS.split(',', 1)[0] if FAKE_MARKS else None
     actions += [
-        # The automation: once a day. A "day" starts at 5 AM, so checking Messages at 1 AM doesn't use it up.
+        # The automation: the full send once a day. A "day" starts at 5 AM, so checking Messages at
+        # 1 AM doesn't use it up. Later runs send today's steps.
         act('adjustdate', UUID=ADJ, WFAdjustOperation='Subtract', WFDuration={'Value': {'Unit': 'hr', 'Magnitude': '5'}, 'WFSerializationType': 'WFQuantityFieldValue'}, WFDate=tokens(now)),
         act('gettext', UUID=DAY, WFTextActionText=tokens(fmt(output(ADJ, 'Adjusted Date'), 'yyyy-MM-dd'))),
-        act('documentpicker.open', UUID=FILE, WFGetFilePath=MARK_FILE, WFFileErrorIfNotFound=False, WFShowFilePicker=False),
-        act('detect.text', UUID=LAST, WFInput=attach(output(FILE, 'File'))),
+        note(FILE, MARK_FILE, fake_day),
+        act('detect.text', UUID=LAST, WFInput=attach(note_out(FILE, fake_day))),
         if_start(GATE, output(LAST, 'Text'), IS, WFConditionalActionString=tokens(output(DAY, 'Text'))),
-        act('exit'),
+        *steps_now(),
         if_end(GATE),
     ]
 actions += [
@@ -245,8 +293,8 @@ for n in range(2, SENDS + 1):
     actions.append(if_end(g))
 
 if not NO_MARK:
-    # Done for the day: later runs of the automation stop at the first check.
-    actions.append(act('documentpicker.save', WFInput=attach(output(DAY, 'Text')), WFAskWhereToSave=False, WFFileDestinationPath=MARK_FILE, WFSaveFileOverwrite=True))
+    # Done for the day: later runs of the automation send today's steps instead.
+    actions += save_note(output(DAY, 'Text'), MARK_FILE)
 
 shortcut = {
     'WFWorkflowActions': actions,

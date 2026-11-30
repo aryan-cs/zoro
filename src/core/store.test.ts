@@ -251,4 +251,17 @@ describe('Apple Health step totals', () => {
     const days = await dailySteps(db);
     expect(days).toEqual([{ date: '2026-11-26', steps: 950 }]);
   });
+
+  it('keep up through the day: a later run’s count for today replaces the morning’s', async () => {
+    const send = (dates: string[], counts: number[]) => ['ZORO-HEALTH1', '', '---', '', '---', '', '---', ...dates, '---', ...counts.map(String), '---', ''].join('\n');
+    // The morning run: yesterday's full day, today's first few steps.
+    await saveHealthImport(send(['2026-11-28T00:00:00-05:00', '2026-11-29T00:00:00-05:00'], [9100, 240]), db);
+    // Later runs send just yesterday and today.
+    await saveHealthImport(send(['2026-11-28T00:00:00-05:00', '2026-11-29T00:00:00-05:00'], [9100, 4875]), db);
+    await saveHealthImport(send(['2026-11-28T00:00:00-05:00', '2026-11-29T00:00:00-05:00'], [9100, 11230]), db);
+    expect(await dailySteps(db)).toEqual([
+      { date: '2026-11-28', steps: 9100 },
+      { date: '2026-11-29', steps: 11230 },
+    ]);
+  });
 });

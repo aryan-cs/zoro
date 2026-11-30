@@ -11,6 +11,8 @@ import { Bar, db, FITNESS, FitCard, fmt, Header, IconBtn, LogBtn, NumberPrompt, 
 import { Sym } from '../ui/Sym';
 import { useNav } from '../ui/nav';
 import { mealAt } from '../core/photoLog';
+import { useHealthSyncedAt } from '../ui/healthSync';
+import { whenWas } from './HealthSetup';
 
 export const longDate = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
@@ -79,6 +81,7 @@ export function TodayScreen() {
   const waterGoal = waterGoalOn(date, settings);
   // Apple Health's steps plus walks, runs and stairs added on Lift.
   const steps = useLiveQuery(async () => (await stepsOn(date, db)).total, [date]) ?? 0;
+  const healthAt = useHealthSyncedAt();
   // Today's workouts as one percentage: each planned workout counts the share of its exercises
   // you've started (on exercise 3 of 10 is 30%; finished is 100%), averaged over the day's
   // workouts (one done and one halfway is 75%). Any other workout you start today joins in.
@@ -164,7 +167,7 @@ export function TodayScreen() {
                 color: FITNESS.carbs,
                 gradient: RING_GRADIENT.carbs,
                 glyph: 'figure.walk',
-                info: `Steps today from Apple Health against your ${fmt(settings.stepsTarget)} goal. They come in when the Apple Health automation runs. Tap to set it up.`,
+                info: `Steps today from Apple Health against your ${fmt(settings.stepsTarget)} goal. They come in through the day, each time the Apple Health automation runs${healthAt ? ` (last ${whenWas(healthAt)})` : ''}. Tap to set it up.`,
                 onOpen: () => nav.push({ name: 'healthSetup' }),
               },
               {
