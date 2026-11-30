@@ -5,18 +5,16 @@ import { useSlideSwap } from '../ui/pager';
 import { Sym } from '../ui/Sym';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { addDays, sumEntries } from '../core/calc';
-import { lookupBarcode, normalizeBarcode } from '../core/food';
-import { entriesFor, logFood, today } from '../core/store';
+import { entriesFor, today } from '../core/store';
 import type { FoodEntry, FoodItem, Meal } from '../core/types';
 import { db, fmt, Header, IconBtn, MacroSummary, Menu, useSettings, useToast } from '../ui/kit';
 import { aiKey } from '../ui/aiKey';
 import { queuePhotos } from '../ui/photoQueue';
 import { useFileCancel } from '../ui/photo';
-import { AmountSheet, QuickAddSheet } from './AddFood';
+import { AmountSheet, QuickAddSheet, useScanToLog } from './AddFood';
 import { PhotoJobSheet, PhotoQueue } from './PhotoLog';
 import { useNav } from '../ui/nav';
 import { mealAt } from '../core/photoLog';
-import { useScanner } from '../ui/Scanner';
 import { SPRING_TOKENS, springEasing } from '../ui/motion';
 
 /** Meals in the order they're shown. Food added without a meal goes to Other ('unsorted' in the data). */
@@ -393,25 +391,12 @@ export function FoodScreen() {
   );
   const drop = useMealDrag(listRef, shown, place);
 
-  // Scan: add one serving straight to the meal for the time of day. Unknown barcodes open New Food with it filled in.
-  const onCode = useCallback(
-    async (code: string) => {
-      try {
-        const saved = await db.foods.where('barcode').equals(normalizeBarcode(code)).first();
-        const food = saved ?? (await lookupBarcode(code, settings.usdaApiKey));
-        if (!food) {
-          nav.push({ name: 'addFood', date, barcode: code });
-          return;
-        }
-        await logFood({ food, quantity: food.serving ? 1 : 100, unit: food.serving ? 'serving' : 'g', meal: mealAt(), date }, db);
-        toast(`Added ${food.name}`);
-      } catch {
-        toast('Couldn’t look that up. Check your connection.');
-      }
-    },
-    [date, nav, settings.usdaApiKey, toast],
-  );
-  const [scan, scanner] = useScanner((c) => void onCode(c));
+  // Scan one barcode after another until Done: each adds a serving to the meal for the time of
+  // day. A barcode neither database knows opens New Food (the first one) after Done.
+  const [scan, scanner] = useScanToLog(date, mealAt, (added, unknown) => {
+    if (added) toast(added === 1 ? 'Added 1 food' : `Added ${added} foods`);
+    if (unknown) nav.push({ name: 'addFood', date, barcode: unknown });
+  });
   // + opens every way to add: search, a barcode, a photo (read by Gemini), or just the calories.
   const [addMenu, setAddMenu] = useState<DOMRect | null>(null);
   const [quick, setQuick] = useState(false);

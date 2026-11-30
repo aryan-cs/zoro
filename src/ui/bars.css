@@ -1467,6 +1467,110 @@ button.water-oz:active {
   border-radius: 20px;
   pointer-events: none;
 }
+.scanner-fade.is-bottom.is-tall {
+  height: calc(env(safe-area-inset-bottom, 0px) + 300px);
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0));
+}
+/* A barcode was just read (scanning several): the frame flashes green. */
+.scanner-frame.is-hit {
+  border-color: #30d158;
+  box-shadow: 0 0 0 4px rgba(48, 209, 88, 0.35);
+}
+.scanner-frame {
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+/* Done, where the shutter would be: a full-width glass capsule. */
+.scanner-done {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  width: auto !important;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  z-index: 2;
+}
+/* What's been scanned so far, newest at the bottom, over Done. */
+.scanner-notes {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px + 52px + 14px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+.scanner-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border-radius: 14px;
+  background: rgba(44, 44, 46, 0.78);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  font-size: 15px;
+  line-height: 20px;
+  color: #fff;
+  animation: scanner-note-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+@keyframes scanner-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+.scanner-note-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #30d158;
+  color: #fff;
+}
+.scanner-note.is-miss .scanner-note-icon {
+  background: none;
+  color: #ff9f0a;
+}
+.scanner-note.is-miss .scanner-note-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.scanner-note-wait {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 999px;
+  animation: scanner-spin 0.8s linear infinite;
+}
+.scanner-note:has(.scanner-note-wait) .scanner-note-icon {
+  background: none;
+}
+@keyframes scanner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.scanner-note-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.scanner-note-detail {
+  flex: none;
+  color: rgba(235, 235, 245, 0.6);
+}
 .scanner-bar {
   position: absolute;
   top: 0;

@@ -9,9 +9,9 @@ import { BUILTIN_FOODS } from '../core/builtinFoods';
 import { lookupBarcode, normalizeBarcode, searchOff, searchUsda, USDA_DEMO_KEY } from '../core/food';
 import { amountLabel, logFood, macrosFor, quickAdd, recentFoods, recipeFood, searchLocalFoods, upsertFood } from '../core/store';
 import type { FoodEntry, FoodItem, ISODate, Macros, Meal, RecipeItem } from '../core/types';
-import { Btn, db, Field, FITNESS, FitText, fmt, GlassSheet, Header, IconBtn, IconGroup, Menu, Row, Section, Seg, SheetPage, useSettings, useToast, EmptyRow } from '../ui/kit';
+import { Btn, db, Field, FITNESS, FitText, fmt, GlassSheet, Header, IconGroup, Menu, Row, Section, Seg, SheetPage, useSettings, useToast, EmptyRow } from '../ui/kit';
 import { useNav } from '../ui/nav';
-import { useScanner } from '../ui/Scanner';
+import { useScanner, type ScanNote } from '../ui/Scanner';
 import { MEALS } from './Food';
 import { aiKey } from '../ui/aiKey';
 import { queuePhotos } from '../ui/photoQueue';
@@ -247,8 +247,43 @@ export function AmountSheet({
 }
 
 /** A scanned barcode's food: one you saved first, else Open Food Facts or USDA (null if neither knows it). */
-async function foodForBarcode(code: string, usdaKey?: string): Promise<FoodItem | null> {
+export async function foodForBarcode(code: string, usdaKey?: string): Promise<FoodItem | null> {
   return (await db.foods.where('barcode').equals(normalizeBarcode(code)).first()) ?? (await lookupBarcode(code, usdaKey));
+}
+
+/**
+ * Scan to log: one barcode after another until Done, each adding a serving to `mealFor()` on
+ * `date`. After Done, `onDone` gets how many were added and the first barcode no database knew.
+ */
+export function useScanToLog(date: ISODate, mealFor: () => Meal, onDone: (added: number, unknown?: string) => void) {
+  const settings = useSettings();
+  const unknown = useRef<string[]>([]);
+  const added = useRef(0);
+  const [scanMany, scanner] = useScanner(
+    async (code): Promise<ScanNote> => {
+      try {
+        const food = await foodForBarcode(code, settings.usdaApiKey);
+        if (!food) {
+          if (!unknown.current.includes(code)) unknown.current.push(code);
+          return { ok: false, title: 'Not Found', detail: code };
+        }
+        const quantity = food.serving ? 1 : 100;
+        const unit = food.serving ? 'serving' : 'g';
+        await logFood({ food, quantity, unit, meal: mealFor(), date }, db);
+        added.current++;
+        return { ok: true, title: food.name, detail: `${fmt(macrosFor(food, quantity, unit).kcal)} kcal` };
+      } catch {
+        return { ok: false, title: 'Couldn’t Look That Up', detail: code };
+      }
+    },
+    { several: true, onDone: () => onDone(added.current, unknown.current[0]) },
+  );
+  const scan = () => {
+    added.current = 0;
+    unknown.current = [];
+    scanMany();
+  };
+  return [scan, scanner] as const;
 }
 
 /** Searching foods: your own and the built-in ones as you type, then online on Search. */
@@ -321,45 +356,29 @@ function FoodResults({ s, onPick }: { s: ReturnType<typeof useFoodSearch>; onPic
   );
 }
 
-/** Find a food to put in a recipe: search, pick from Recent, or scan its barcode. */
+/** Find a food to put in a recipe: search, or pick from Recent or Common Foods. */
 function IngredientPicker({ opened, onClose, onPick }: { opened: boolean; onClose: () => void; onPick: (f: FoodItem) => void }) {
   const s = useFoodSearch();
-  const toast = useToast();
-  const settings = useSettings();
   useEffect(() => {
     if (opened) s.change('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
-  const [scan, scanner] = useScanner((code) => {
-    s.setLoading(true);
-    foodForBarcode(code, settings.usdaApiKey)
-      .then((food) => (food ? onPick(food) : toast('No food has that barcode. Search for it instead.')))
-      .catch(() => toast('Couldn’t look that up. Check your connection.'))
-      .finally(() => s.setLoading(false));
-  });
   return (
-    <>
-      <SheetPage
-        opened={opened}
-        onClose={onClose}
-        title="Add Ingredient"
-        left={
-          <IconBtn label="Scan barcode" onClick={scan}>
-            <Sym name="barcode.viewfinder" size={16.5} />
-          </IconBtn>
-        }
-        sub={<SearchField value={s.q} placeholder="Search foods" onChange={s.change} onSubmit={() => void s.search()} />}
-      >
-        <FoodResults s={s} onPick={onPick} />
-      </SheetPage>
-      {scanner}
-    </>
+    <SheetPage
+      opened={opened}
+      onClose={onClose}
+      title="Add Ingredient"
+      sub={<SearchField value={s.q} placeholder="Search foods" onChange={s.change} onSubmit={() => void s.search()} />}
+    >
+      <FoodResults s={s} onPick={onPick} />
+    </SheetPage>
   );
 }
 
 /**
  * A recipe: a food made of several (a shake: milk, whey, a banana). Its ingredients add up, split
- * into servings, and it's saved as one of your foods to log like any other. Given `recipe`, edits it.
+ * into servings, and it's saved as one of your foods to log like any other. Given `recipe`, edits
+ * it. Scan Ingredients reads one barcode after another, each going in as a serving, until Done.
  */
 function RecipeSheet({ opened, recipe, onClose, onSaved }: { opened: boolean; recipe?: FoodItem; onClose: () => void; onSaved: (f: FoodItem) => void }) {
   const [name, setName] = useState('');
@@ -377,6 +396,18 @@ function RecipeSheet({ opened, recipe, onClose, onSaved }: { opened: boolean; re
   const n = num(servings) > 0 ? num(servings) : 1;
   const per = recipeFood(name, n, items, recipe).serving?.macros ?? { kcal: 0, protein: 0, carbs: 0, fat: 0 };
   const ready = !!name.trim() && items.length > 0;
+  const settings = useSettings();
+  const [scanMany, scanner] = useScanner(
+    async (code): Promise<ScanNote> => {
+      const food = await foodForBarcode(code, settings.usdaApiKey);
+      if (!food) return { ok: false, title: 'Not Found', detail: code };
+      const unit = food.serving ? 'serving' : 'g';
+      const quantity = unit === 'g' ? 100 : 1;
+      setItems((list) => [...list, { food, quantity, unit }]);
+      return { ok: true, title: food.name, detail: `${fmt(macrosFor(food, quantity, unit).kcal)} kcal` };
+    },
+    { several: true },
+  );
   const save = async () => {
     if (!ready) return;
     const food = recipeFood(name, n, items, recipe);
@@ -403,6 +434,7 @@ function RecipeSheet({ opened, recipe, onClose, onSaved }: { opened: boolean; re
             />
           ))}
           <Row accent title="Add Ingredient" onClick={() => setPicking(true)} />
+          <Row accent title="Scan Ingredients" onClick={scanMany} />
         </Section>
         <Section keep title="Per Serving" footer={n === 1 ? 'The whole recipe is one serving.' : `The whole recipe split into ${fmt(n, n % 1 ? 1 : 0)} servings.`}>
           <Row title="Calories" right={<span className="tabular">{fmt(per.kcal)}</span>} />
@@ -416,6 +448,7 @@ function RecipeSheet({ opened, recipe, onClose, onSaved }: { opened: boolean; re
           </Btn>
         </div>
       </SheetPage>
+      {scanner}
       <IngredientPicker opened={picking} onClose={() => setPicking(false)} onPick={(food) => setAmount({ food })} />
       <AmountSheet
         food={amount?.food ?? null}
@@ -532,9 +565,7 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
   // The meal you came from, else the one for the time of day.
   const [meal, setMeal] = useState<Meal>(initialMeal ?? mealAt());
   const toast = useToast();
-  const settings = useSettings();
   const s = useFoodSearch();
-  const { setLoading } = s;
   const [picked, setPicked] = useState<FoodItem | null>(null);
   const [recipe, setRecipe] = useState<{ food?: FoodItem } | null>(null);
   const [quick, setQuick] = useState(false);
@@ -551,22 +582,21 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
     if (barcode) setCustom({ barcode });
   }, [barcode]);
 
-  const onCode = useCallback(
-    async (code: string) => {
-      setLoading(true);
-      try {
-        const food = await foodForBarcode(code, settings.usdaApiKey);
-        if (food) setPicked(food);
-        else setCustom({ barcode: code });
-      } catch {
-        toast('Couldn’t look that up. Check your connection.');
-      } finally {
-        setLoading(false);
+  const mealNow = useRef(meal);
+  mealNow.current = meal;
+  const [scan, scanner] = useScanToLog(
+    date,
+    () => mealNow.current,
+    (added, unknown) => {
+      if (unknown) {
+        if (added) toast(added === 1 ? 'Added 1 food' : `Added ${added} foods`);
+        setCustom({ barcode: unknown });
+      } else if (added) {
+        toast(added === 1 ? 'Added 1 food' : `Added ${added} foods`);
+        nav.pop();
       }
     },
-    [toast, settings.usdaApiKey, setLoading],
   );
-  const [scan, scanner] = useScanner((c) => void onCode(c));
 
   const logged = () => {
     setPicked(null);
