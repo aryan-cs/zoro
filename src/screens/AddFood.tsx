@@ -7,9 +7,9 @@ import { Sym } from '../ui/Sym';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BUILTIN_FOODS } from '../core/builtinFoods';
 import { lookupBarcode, normalizeBarcode, searchOff, searchUsda, USDA_DEMO_KEY } from '../core/food';
-import { logFood, macrosFor, quickAdd, recentFoods, searchLocalFoods, upsertFood } from '../core/store';
-import type { FoodEntry, FoodItem, ISODate, Macros, Meal } from '../core/types';
-import { Btn, db, Field, FITNESS, FitText, fmt, GlassSheet, Header, IconGroup, Menu, Row, Section, Seg, SheetPage, useSettings, useToast, EmptyRow } from '../ui/kit';
+import { amountLabel, logFood, macrosFor, quickAdd, recentFoods, recipeFood, searchLocalFoods, upsertFood } from '../core/store';
+import type { FoodEntry, FoodItem, ISODate, Macros, Meal, RecipeItem } from '../core/types';
+import { Btn, db, Field, FITNESS, FitText, fmt, GlassSheet, Header, IconBtn, IconGroup, Menu, Row, Section, Seg, SheetPage, useSettings, useToast, EmptyRow } from '../ui/kit';
 import { useNav } from '../ui/nav';
 import { useScanner } from '../ui/Scanner';
 import { MEALS } from './Food';
@@ -61,10 +61,10 @@ function FoodRow({ food, onPick }: { food: FoodItem; onPick: (f: FoodItem) => vo
   );
 }
 
-/** Pick an amount and log it. */
 /**
  * How much of a food, with its calories and macros, and which meal. Adds it, or, given a logged
- * `entry`, edits that entry (Save, plus Delete and, for an earlier day, Log Again Today).
+ * `entry`, edits that entry (Save, plus Delete and, for an earlier day, Log Again Today). With
+ * `onPick` it only chooses an amount (a recipe's ingredient), starting from `initial` if given.
  */
 export function AmountSheet({
   food,
@@ -76,30 +76,37 @@ export function AmountSheet({
   entry,
   onDelete,
   onLogToday,
+  onPick,
+  initial,
+  onEditRecipe,
 }: {
   food: FoodItem | null;
-  meal: Meal;
-  onMeal: (m: Meal) => void;
-  date: ISODate;
+  meal?: Meal;
+  onMeal?: (m: Meal) => void;
+  date?: ISODate;
   onClose: () => void;
-  onLogged: () => void;
+  onLogged?: () => void;
   entry?: FoodEntry | null;
   onDelete?: () => void;
   onLogToday?: () => void;
+  onPick?: (quantity: number, unit: 'g' | 'serving') => void;
+  initial?: { quantity: number; unit: 'g' | 'serving' };
+  onEditRecipe?: () => void;
 }) {
   const [unit, setUnit] = useState<'serving' | 'g'>('serving');
   const [qty, setQty] = useState('1');
+  const start = entry ?? initial;
   useEffect(() => {
     if (!food) return;
-    if (entry) {
-      setUnit(entry.unit);
-      setQty(String(entry.quantity));
+    if (start) {
+      setUnit(start.unit);
+      setQty(String(start.quantity));
       return;
     }
     const u = food.serving ? 'serving' : 'g';
     setUnit(u);
     setQty(u === 'g' ? '100' : '1');
-  }, [food, entry]);
+  }, [food, start]);
   // While the sheet slides away, keep showing the food it had (it's cleared when closing starts).
   const last = useRef<FoodItem | null>(null);
   if (food) last.current = food;
@@ -112,9 +119,11 @@ export function AmountSheet({
 
   const add = async () => {
     if (!food || num(qty) <= 0) return;
+    if (onPick) return onPick(num(qty), unit);
+    if (!meal) return;
     if (entry?.id !== undefined) await db.entries.update(entry.id, { quantity: num(qty), unit, macros: macrosFor(food, num(qty), unit), meal });
     else await logFood({ food, quantity: num(qty), unit, meal, date }, db);
-    onLogged();
+    onLogged?.();
   };
 
   const nudge = (d: number) => setQty(String(Math.max(0, Math.round((num(qty) + d) * 10) / 10)));
@@ -192,6 +201,7 @@ export function AmountSheet({
             ))}
           </div>
 
+          {onMeal && meal && !onPick && (
           <label className="amt-card amt-row">
             <span>Meal</span>
             <span className="ios-popup">
@@ -206,12 +216,18 @@ export function AmountSheet({
               </select>
             </span>
           </label>
+          )}
 
           <Btn kind="tint" size="lg" className="mt-4" disabled={!(num(qty) > 0)} onClick={() => void add()}>
-            {entry ? 'Save' : 'Add'}
+            {start ? 'Save' : 'Add'}
           </Btn>
-          {entry && (
+          {(start || (shown.recipe && onEditRecipe)) && (
             <div className="amt-actions">
+              {shown.recipe && onEditRecipe && (
+                <button type="button" className="amt-action" onClick={onEditRecipe}>
+                  Edit Recipe
+                </button>
+              )}
               {onLogToday && (
                 <button type="button" className="amt-action" onClick={onLogToday}>
                   Log Again Today
@@ -227,6 +243,200 @@ export function AmountSheet({
         </div>
       )}
     </GlassSheet>
+  );
+}
+
+/** A scanned barcode's food: one you saved first, else Open Food Facts or USDA (null if neither knows it). */
+async function foodForBarcode(code: string, usdaKey?: string): Promise<FoodItem | null> {
+  return (await db.foods.where('barcode').equals(normalizeBarcode(code)).first()) ?? (await lookupBarcode(code, usdaKey));
+}
+
+/** Searching foods: your own and the built-in ones as you type, then online on Search. */
+function useFoodSearch() {
+  const settings = useSettings();
+  const [q, setQ] = useState('');
+  const [online, setOnline] = useState<{ off: FoodItem[]; usda: FoodItem[]; branded: FoodItem[] } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const local = useLiveQuery(() => (q.trim() ? searchLocalFoods(q, db) : recentFoods(25, db)), [q]) ?? [];
+  const key = settings.usdaApiKey || USDA_DEMO_KEY;
+
+  const search = async () => {
+    if (!q.trim()) return;
+    setLoading(true);
+    setError(null);
+    const [off, usda, branded] = await Promise.allSettled([
+      searchOff(q),
+      searchUsda(q, key),
+      settings.usdaApiKey ? searchUsda(q, settings.usdaApiKey, undefined, true) : Promise.resolve([]),
+    ]);
+    const ok = <T,>(r: PromiseSettledResult<T[]>) => (r.status === 'fulfilled' ? r.value : []);
+    setOnline({ off: ok(off), usda: ok(usda), branded: ok(branded) });
+    if (usda.status === 'rejected' && String(usda.reason).includes('USDA_LIMIT')) setError("USDA limit reached. Add a key in Settings.");
+    else if (off.status === 'rejected' && usda.status === 'rejected') setError('Search failed. Try again.');
+    setLoading(false);
+  };
+  const change = (v: string) => {
+    setQ(v);
+    setOnline(null);
+  };
+  return { q, change, local, online, loading, setLoading, error, search };
+}
+
+/** The search's results: your foods (or Recent), Common Foods, and what was found online. */
+function FoodResults({ s, onPick }: { s: ReturnType<typeof useFoodSearch>; onPick: (f: FoodItem) => void }) {
+  const list = (foods: FoodItem[], prefix: string) => foods.map((f) => <FoodRow key={`${prefix}:${f.id ?? f.sourceId ?? f.name}`} food={f} onPick={onPick} />);
+  const typed = !!s.q.trim();
+  return (
+    <>
+      {s.loading && (
+        <div className="mt-4 text-center">
+          <Preloader />
+        </div>
+      )}
+
+      <Section title={typed ? 'Your Foods' : 'Recent'}>
+        {s.local.length ? list(s.local, 'local') : <EmptyRow>{typed ? 'No Saved Matches' : 'No Recent Foods'}</EmptyRow>}
+        {typed && !s.online && !s.loading && <Row accent title="Search Online" onClick={() => void s.search()} />}
+      </Section>
+      {!typed && <Section title="Common Foods">{list(BUILTIN_FOODS, 'builtin')}</Section>}
+
+      {s.error && <Block role="status" className="!my-3 text-[#ff453a]">{s.error}</Block>}
+      {s.online && (
+        <>
+          <Section title="Basic Foods · USDA">{s.online.usda.length ? list(s.online.usda, 'usda') : <EmptyRow>No Matches</EmptyRow>}</Section>
+          <Section title="Packaged Foods">
+            {s.online.branded.length || s.online.off.length ? (
+              <>
+                {list(s.online.branded, 'usdab')}
+                {list(s.online.off, 'off')}
+              </>
+            ) : (
+              <EmptyRow>No Matches</EmptyRow>
+            )}
+          </Section>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Find a food to put in a recipe: search, pick from Recent, or scan its barcode. */
+function IngredientPicker({ opened, onClose, onPick }: { opened: boolean; onClose: () => void; onPick: (f: FoodItem) => void }) {
+  const s = useFoodSearch();
+  const toast = useToast();
+  const settings = useSettings();
+  useEffect(() => {
+    if (opened) s.change('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened]);
+  const [scan, scanner] = useScanner((code) => {
+    s.setLoading(true);
+    foodForBarcode(code, settings.usdaApiKey)
+      .then((food) => (food ? onPick(food) : toast('No food has that barcode. Search for it instead.')))
+      .catch(() => toast('Couldn’t look that up. Check your connection.'))
+      .finally(() => s.setLoading(false));
+  });
+  return (
+    <>
+      <SheetPage
+        opened={opened}
+        onClose={onClose}
+        title="Add Ingredient"
+        left={
+          <IconBtn label="Scan barcode" onClick={scan}>
+            <Sym name="barcode.viewfinder" size={16.5} />
+          </IconBtn>
+        }
+        sub={<SearchField value={s.q} placeholder="Search foods" onChange={s.change} onSubmit={() => void s.search()} />}
+      >
+        <FoodResults s={s} onPick={onPick} />
+      </SheetPage>
+      {scanner}
+    </>
+  );
+}
+
+/**
+ * A recipe: a food made of several (a shake: milk, whey, a banana). Its ingredients add up, split
+ * into servings, and it's saved as one of your foods to log like any other. Given `recipe`, edits it.
+ */
+function RecipeSheet({ opened, recipe, onClose, onSaved }: { opened: boolean; recipe?: FoodItem; onClose: () => void; onSaved: (f: FoodItem) => void }) {
+  const [name, setName] = useState('');
+  const [servings, setServings] = useState('1');
+  const [items, setItems] = useState<RecipeItem[]>([]);
+  const [picking, setPicking] = useState(false);
+  // The ingredient whose amount is being chosen: a new one, or the one at `index`.
+  const [amount, setAmount] = useState<{ food: FoodItem; index?: number; initial?: { quantity: number; unit: 'g' | 'serving' } } | null>(null);
+  useEffect(() => {
+    if (!opened) return;
+    setName(recipe?.name ?? '');
+    setServings(String(recipe?.recipe?.servings ?? 1));
+    setItems(recipe?.recipe?.items ?? []);
+  }, [opened, recipe]);
+  const n = num(servings) > 0 ? num(servings) : 1;
+  const per = recipeFood(name, n, items, recipe).serving?.macros ?? { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  const ready = !!name.trim() && items.length > 0;
+  const save = async () => {
+    if (!ready) return;
+    const food = recipeFood(name, n, items, recipe);
+    const id = await upsertFood(food, db);
+    onSaved({ ...food, id });
+  };
+  const g = (v: number) => `${fmt(v, v > 0 && v < 10 ? 1 : 0)} g`;
+
+  return (
+    <>
+      <SheetPage opened={opened} onClose={onClose} title={recipe ? 'Edit Recipe' : 'New Recipe'}>
+        <Section>
+          <Field label="Name" placeholder="Protein shake" value={name} onChange={setName} wide />
+          <Field label="Servings" inputMode="decimal" value={servings} onChange={(v) => setServings(v.replace(/[^\d.]/g, ''))} />
+        </Section>
+        <Section keep title="Ingredients">
+          {items.map((it, i) => (
+            <Row
+              key={i}
+              title={it.food.brand ? `${it.food.name} (${it.food.brand})` : it.food.name}
+              sub={cleanServing(amountLabel(it.food, it.quantity, it.unit))}
+              right={<span className="tabular">{fmt(macrosFor(it.food, it.quantity, it.unit).kcal)} kcal</span>}
+              onClick={() => setAmount({ food: it.food, index: i, initial: { quantity: it.quantity, unit: it.unit } })}
+            />
+          ))}
+          <Row accent title="Add Ingredient" onClick={() => setPicking(true)} />
+        </Section>
+        <Section keep title="Per Serving" footer={n === 1 ? 'The whole recipe is one serving.' : `The whole recipe split into ${fmt(n, n % 1 ? 1 : 0)} servings.`}>
+          <Row title="Calories" right={<span className="tabular">{fmt(per.kcal)}</span>} />
+          <Row title="Protein" right={<span className="tabular">{g(per.protein)}</span>} />
+          <Row title="Carbs" right={<span className="tabular">{g(per.carbs)}</span>} />
+          <Row title="Fat" right={<span className="tabular">{g(per.fat)}</span>} />
+        </Section>
+        <div className="mx-4 mt-4">
+          <Btn kind="tint" size="lg" disabled={!ready} onClick={() => void save()}>
+            Save Recipe
+          </Btn>
+        </div>
+      </SheetPage>
+      <IngredientPicker opened={picking} onClose={() => setPicking(false)} onPick={(food) => setAmount({ food })} />
+      <AmountSheet
+        food={amount?.food ?? null}
+        initial={amount?.initial}
+        onClose={() => setAmount(null)}
+        onPick={(quantity, unit) => {
+          const item = { food: amount!.food, quantity, unit };
+          setItems((list) => (amount?.index === undefined ? [...list, item] : list.map((x, i) => (i === amount.index ? item : x))));
+          setAmount(null);
+          setPicking(false);
+        }}
+        onDelete={
+          amount?.index === undefined
+            ? undefined
+            : () => {
+                setItems((list) => list.filter((_, i) => i !== amount.index));
+                setAmount(null);
+              }
+        }
+      />
+    </>
   );
 }
 
@@ -323,11 +533,10 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
   const [meal, setMeal] = useState<Meal>(initialMeal ?? mealAt());
   const toast = useToast();
   const settings = useSettings();
-  const [q, setQ] = useState('');
-  const [online, setOnline] = useState<{ off: FoodItem[]; usda: FoodItem[]; branded: FoodItem[] } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const s = useFoodSearch();
+  const { setLoading } = s;
   const [picked, setPicked] = useState<FoodItem | null>(null);
+  const [recipe, setRecipe] = useState<{ food?: FoodItem } | null>(null);
   const [quick, setQuick] = useState(false);
   // Two bar buttons (scan, +) keep the title centered; + opens the other ways to add.
   const [menu, setMenu] = useState<DOMRect | null>(null);
@@ -342,31 +551,11 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
     if (barcode) setCustom({ barcode });
   }, [barcode]);
 
-  const local = useLiveQuery(() => (q.trim() ? searchLocalFoods(q, db) : recentFoods(25, db)), [q]) ?? [];
-  const key = settings.usdaApiKey || USDA_DEMO_KEY;
-
-  const search = async () => {
-    if (!q.trim()) return;
-    setLoading(true);
-    setError(null);
-    const [off, usda, branded] = await Promise.allSettled([
-      searchOff(q),
-      searchUsda(q, key),
-      settings.usdaApiKey ? searchUsda(q, settings.usdaApiKey, undefined, true) : Promise.resolve([]),
-    ]);
-    const ok = <T,>(r: PromiseSettledResult<T[]>) => (r.status === 'fulfilled' ? r.value : []);
-    setOnline({ off: ok(off), usda: ok(usda), branded: ok(branded) });
-    if (usda.status === 'rejected' && String(usda.reason).includes('USDA_LIMIT')) setError("USDA limit reached. Add a key in Settings.");
-    else if (off.status === 'rejected' && usda.status === 'rejected') setError('Search failed. Try again.');
-    setLoading(false);
-  };
-
   const onCode = useCallback(
     async (code: string) => {
       setLoading(true);
       try {
-        const saved = await db.foods.where('barcode').equals(normalizeBarcode(code)).first();
-        const food = saved ?? (await lookupBarcode(code, settings.usdaApiKey));
+        const food = await foodForBarcode(code, settings.usdaApiKey);
         if (food) setPicked(food);
         else setCustom({ barcode: code });
       } catch {
@@ -375,7 +564,7 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
         setLoading(false);
       }
     },
-    [toast, settings.usdaApiKey],
+    [toast, settings.usdaApiKey, setLoading],
   );
   const [scan, scanner] = useScanner((c) => void onCode(c));
 
@@ -384,8 +573,6 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
     toast('Added');
     nav.pop();
   };
-
-  const list = (foods: FoodItem[], prefix: string) => foods.map((f) => <FoodRow key={`${prefix}:${f.id ?? f.sourceId ?? f.name}`} food={f} onPick={setPicked} />);
 
   return (
     <Page className="tab-safe">
@@ -401,47 +588,27 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
           />
         }
       >
-        <SearchField
-          value={q}
-          placeholder="Search foods"
-          onChange={(v) => {
-            setQ(v);
-            setOnline(null);
-          }}
-          onSubmit={() => void search()}
-        />
+        <SearchField value={s.q} placeholder="Search foods" onChange={s.change} onSubmit={() => void s.search()} />
       </Header>
 
-      {loading && (
-        <div className="mt-4 text-center">
-          <Preloader />
-        </div>
-      )}
+      <FoodResults s={s} onPick={setPicked} />
 
-      <Section title={q.trim() ? 'Your Foods' : 'Recent'}>
-        {local.length ? list(local, 'local') : <EmptyRow>{q.trim() ? 'No Saved Matches' : 'No Recent Foods'}</EmptyRow>}
-        {q.trim() && !online && !loading && <Row accent title="Search Online" onClick={() => void search()} />}
-      </Section>
-      {!q.trim() && <Section title="Common Foods">{list(BUILTIN_FOODS, 'builtin')}</Section>}
-
-      {error && <Block role="status" className="!my-3 text-[#ff453a]">{error}</Block>}
-      {online && (
-        <>
-          <Section title="Basic Foods · USDA">{online.usda.length ? list(online.usda, 'usda') : <EmptyRow>No Matches</EmptyRow>}</Section>
-          <Section title="Packaged Foods">
-            {online.branded.length || online.off.length ? (
-              <>
-                {list(online.branded, 'usdab')}
-                {list(online.off, 'off')}
-              </>
-            ) : (
-              <EmptyRow>No Matches</EmptyRow>
-            )}
-          </Section>
-        </>
-      )}
-
-      <AmountSheet food={picked} meal={meal} onMeal={setMeal} date={date} onClose={() => setPicked(null)} onLogged={logged} />
+      <AmountSheet
+        food={picked}
+        meal={meal}
+        onMeal={setMeal}
+        date={date}
+        onClose={() => setPicked(null)}
+        onLogged={logged}
+        onEditRecipe={
+          picked?.recipe && picked.id !== undefined
+            ? () => {
+                setRecipe({ food: picked });
+                setPicked(null);
+              }
+            : undefined
+        }
+      />
       {scanner}
       <Menu
         anchor={menu}
@@ -458,6 +625,7 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
           },
           { label: 'Quick Add Calories', icon: <Sym name="bolt.fill" size={16} />, onClick: () => setQuick(true) },
           { label: 'New Food', icon: <Sym name="square.and.pencil" size={16} />, onClick: () => setCustom({}) },
+          { label: 'New Recipe', icon: <Sym name="fork.knife" size={16} />, onClick: () => setRecipe({}) },
         ]}
       />
       <QuickAddSheet
@@ -510,6 +678,15 @@ export function AddFoodScreen({ meal: initialMeal, date, barcode }: { meal?: Mea
         />,
         document.querySelector('.k-app') ?? document.body,
       )}
+      <RecipeSheet
+        opened={!!recipe}
+        recipe={recipe?.food}
+        onClose={() => setRecipe(null)}
+        onSaved={(f) => {
+          setRecipe(null);
+          setPicked(f);
+        }}
+      />
       <CustomFoodSheet
         opened={!!custom}
         barcode={custom?.barcode}

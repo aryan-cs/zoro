@@ -1390,7 +1390,25 @@ export function GlassSheet({ opened, onClose, children }: { opened: boolean; onC
 
 /** Full-height modal sheet (Konsta Popup) with a navigation bar and a close button; drag it down
  * from the top of its content to close. */
-export function SheetPage({ opened, onClose, title, children, closeLabel = 'Cancel' }: { opened: boolean; onClose: () => void; title: string; children: ReactNode; closeLabel?: string }) {
+export function SheetPage({
+  opened,
+  onClose,
+  title,
+  children,
+  closeLabel = 'Cancel',
+  left,
+  sub,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  closeLabel?: string;
+  /** A button on the left of its bar. */
+  left?: ReactNode;
+  /** What goes under its bar's title (a search field). */
+  sub?: ReactNode;
+}) {
   const drag = useSwipeToClose(opened, onClose);
   return (
     <Popup opened={opened} onBackdropClick={onClose}>
@@ -1399,7 +1417,9 @@ export function SheetPage({ opened, onClose, title, children, closeLabel = 'Canc
           would pop the screen underneath), only its own Cancel or Done. */}
       <InStack.Provider value={false}>
         <Page className="pb-[calc(var(--k-safe-area-bottom,0px)+16px)]">
-          <Header title={title} right={<NavText onClick={onClose}>{closeLabel}</NavText>} />
+          <Header title={title} left={left} right={<NavText onClick={onClose}>{closeLabel}</NavText>}>
+            {sub}
+          </Header>
           {children}
         </Page>
       </InStack.Provider>

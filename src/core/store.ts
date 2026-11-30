@@ -1,5 +1,5 @@
 import { matchesWords, searchBuiltin } from './builtinFoods';
-import { addDays, scaleMacros, sumEntries, toISODate } from './calc';
+import { addDays, addMacros, scaleMacros, sumEntries, toISODate, ZERO_MACROS } from './calc';
 import { getDB, getSettings, saveSettings, TABLES, type ZoroDB } from './db';
 import { parseHealthImport, type DaySteps } from './sleep';
 import { TEMPLATES, keepDone, templateFor, templateForWeekday, withExtras, workoutFor } from './program';
@@ -15,6 +15,7 @@ import type {
   LiftEntry,
   Macros,
   Meal,
+  RecipeItem,
   Settings,
   MetricType,
   SavedMeal,
@@ -240,6 +241,53 @@ export async function upsertFood(food: FoodItem, db: ZoroDB = getDB()): Promise<
     return existing.id;
   }
   return (await db.foods.add({ ...food, updatedAt: Date.now() })) as number;
+}
+
+/** Grams (ml for a drink) in an amount of a food, when its weight is known. */
+export function gramsIn(food: FoodItem, quantity: number, unit: 'g' | 'serving'): number | undefined {
+  if (unit === 'g') return quantity;
+  if (food.serving) return food.serving.grams ? food.serving.grams * quantity : undefined;
+  return food.per100g ? 100 * quantity : undefined; // a serving of a per-100 g food is 100 g, as in macrosFor
+}
+
+/** An amount as shown: "240 ml", "1 scoop (31 g)", "2 × 1 scoop (31 g)". */
+export function amountLabel(food: FoodItem, quantity: number, unit: 'g' | 'serving'): string {
+  const n = Math.round(quantity * 100) / 100;
+  if (unit === 'g') return `${n} ${food.liquid ? 'ml' : 'g'}`;
+  const label = food.serving?.label ?? '100 g';
+  return n === 1 ? label : `${n} × ${label}`;
+}
+
+/**
+ * A recipe as one food: its ingredients added up and split into servings. A serving's weight is
+ * known when every ingredient's is, and it's a drink when drinks make up most of it. `base` is the
+ * recipe being edited (it keeps its id, barcode and favorite).
+ */
+export function recipeFood(name: string, servings: number, items: RecipeItem[], base?: FoodItem): FoodItem {
+  const n = servings > 0 ? servings : 1;
+  // Each ingredient as it was, without its own recipe (its totals are all that count here).
+  const kept = items.map((i) => {
+    const { recipe: _, ...food } = i.food;
+    return { ...i, food };
+  });
+  const total = kept.reduce((m, i) => addMacros(m, macrosFor(i.food, i.quantity, i.unit)), { ...ZERO_MACROS });
+  const weights = kept.map((i) => gramsIn(i.food, i.quantity, i.unit));
+  const weight = kept.length && weights.every((w) => w !== undefined) ? weights.reduce<number>((a, w) => a + (w ?? 0), 0) : 0;
+  const drinks = kept.reduce((a, i, k) => a + (i.food.liquid ? (weights[k] ?? 0) : 0), 0);
+  const liquid = weight > 0 && drinks * 2 > weight;
+  const macros = scaleMacros(total, 1 / n);
+  const grams = weight > 0 ? weight / n : undefined;
+  return {
+    ...base,
+    name: name.trim(),
+    serving: { label: grams ? `1 serving (${Math.round(grams)} ${liquid ? 'ml' : 'g'})` : '1 serving', grams, macros },
+    per100g: grams ? scaleMacros(macros, 100 / grams) : undefined,
+    liquid: liquid || undefined,
+    source: 'custom',
+    sourceId: base?.sourceId ?? `recipe:${Date.now()}`,
+    recipe: { servings: n, items: kept },
+    updatedAt: Date.now(),
+  };
 }
 
 export async function logFood(

@@ -12,6 +12,8 @@ import {
   logFood,
   applyInboxItem,
   quickAdd,
+  recipeFood,
+  upsertFood,
   logInboxFood,
   mergeBackup,
   saveHealthImport,
@@ -48,6 +50,39 @@ describe('store', () => {
     expect(t.kcal).toBe(259);
     expect(t.protein).toBe(44);
     expect(await db.foods.count()).toBe(1); // same barcode is stored once
+  });
+
+  it('makes a recipe from several foods: totals split into servings, and logs like any food', async () => {
+    const milk: FoodItem = { name: 'Whole milk', per100g: { kcal: 61, protein: 3.2, carbs: 4.8, fat: 3.3 }, liquid: true, source: 'usda', updatedAt: 0 };
+    const whey: FoodItem = { name: 'Whey', serving: { label: '1 scoop (31 g)', grams: 31, macros: { kcal: 120, protein: 24, carbs: 3, fat: 1.5 } }, source: 'off', updatedAt: 0 };
+    const items = [
+      { food: milk, quantity: 300, unit: 'g' as const },
+      { food: whey, quantity: 2, unit: 'serving' as const },
+      { food: yogurt, quantity: 1, unit: 'serving' as const },
+    ];
+    const shake = recipeFood(' Milkshake ', 2, items);
+    // 300 ml milk 183 kcal + 2 scoops 240 + yogurt 100 = 523 kcal over 2 servings.
+    expect(shake.name).toBe('Milkshake');
+    expect(shake.serving?.macros.kcal).toBeCloseTo(261.5);
+    expect(shake.serving?.macros.protein).toBeCloseTo((9.6 + 48 + 17) / 2);
+    expect(shake.serving?.grams).toBeCloseTo((300 + 62 + 170) / 2);
+    expect(shake.serving?.label).toBe('1 serving (266 ml)');
+    expect(shake.liquid).toBe(true);
+    expect(shake.recipe?.servings).toBe(2);
+
+    const id = await upsertFood(shake, db);
+    await logFood({ food: { ...shake, id }, quantity: 1, unit: 'serving', meal: 'breakfast' }, db);
+    expect((await dayTotals(today(), db)).kcal).toBeCloseTo(261.5);
+
+    // Editing keeps the same food; a serving's weight is unknown once one ingredient's is.
+    const loose: FoodItem = { name: 'Honey', serving: { label: '1 tbsp', macros: { kcal: 64, protein: 0, carbs: 17, fat: 0 } }, source: 'custom', updatedAt: 0 };
+    const edited = recipeFood('Milkshake', 1, [...items, { food: loose, quantity: 1, unit: 'serving' }], { ...shake, id });
+    expect(edited.id).toBe(id);
+    expect(edited.sourceId).toBe(shake.sourceId);
+    expect(edited.serving?.macros.kcal).toBeCloseTo(587);
+    expect(edited.serving?.grams).toBeUndefined();
+    expect(edited.per100g).toBeUndefined();
+    expect(edited.serving?.label).toBe('1 serving');
   });
 
   it('progresses a lift from logged sets', async () => {

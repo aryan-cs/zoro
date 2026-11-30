@@ -167,6 +167,15 @@ export interface FoodItem {
   liquid?: boolean;
   /** The page or PDF its nutrition came from (foods logged from a photo). */
   url?: string;
+  /** A recipe (a shake, say): what it's made of and how many servings it makes. */
+  recipe?: { servings: number; items: RecipeItem[] };
+}
+
+/** One ingredient of a recipe: the food as it was when added, and how much. */
+export interface RecipeItem {
+  food: FoodItem;
+  quantity: number;
+  unit: 'g' | 'serving';
 }
 
 /** 'unsorted' holds scanned foods until they're dragged into a meal. */
