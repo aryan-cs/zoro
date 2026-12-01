@@ -57,12 +57,14 @@ export const REMINDERS = [
  * One of them as a Declarative Web Push message: iOS 18.4+ shows it by itself, and the app's
  * service worker shows the same for anything older. The words are the title, with nothing under
  * them: iOS always adds "from Zoro" under a web app's title, so titling it "Zoro" read twice.
- * Each has its own tag, so each one alerts.
+ * Each has its own tag, so each one alerts. Mutable: iOS hands it to the app's service worker to
+ * show, so it's one the app can clear away once the next set starts (it shows it by itself if the
+ * worker can't).
  */
 export function restMessage(url, stage = 0) {
   // Opens the workout itself (where the rest says Go), not the app's first screen.
   const navigate = new URL('?open=workout', url).href;
-  return JSON.stringify({ web_push: 8030, notification: { title: REMINDERS[stage].body, navigate, tag: `rest-${stage}`, silent: false } });
+  return JSON.stringify({ web_push: 8030, mutable: true, notification: { title: REMINDERS[stage].body, navigate, tag: `rest-${stage}`, silent: false } });
 }
 
 /** When a rest's next reminder is due, or null once they've all gone. */

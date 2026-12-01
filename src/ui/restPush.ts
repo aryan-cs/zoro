@@ -5,7 +5,7 @@ import { REST_PUSH_URL, VAPID_PUBLIC_KEY } from '../core/pushConfig';
  * rest is over, let's start the next set!" to this phone at that moment (a Home Screen web app
  * is paused once you switch apps, so it can't tell you itself), then reminds it 30 seconds, a
  * minute and two minutes later until the next set starts. Starting it or skipping the rest
- * cancels them; +30s moves them. On for this phone only (Settings › Notifications).
+ * cancels them and clears away any showing; +30s moves them. On for this phone only (Settings › Notifications).
  */
 const ON_KEY = 'zoro.restPush';
 const DEVICE_KEY = 'zoro.device';
@@ -105,12 +105,29 @@ export function scheduleRestPush(endsAt: number) {
  * ones already showing are cleared away.
  */
 export function cancelRestPush() {
-  if (read(ON_KEY) !== '1') return;
-  void post({ action: 'cancel', device: device() });
-  void registration
-    ?.getNotifications()
-    .then((shown) => shown.forEach((n) => n.tag.startsWith('rest') && n.close()))
-    .catch(() => undefined);
+  if (read(ON_KEY) === '1') void post({ action: 'cancel', device: device() });
+  clearRestNotifications();
+}
+
+const isRest = (n: Notification) => (n.tag ?? '').startsWith('rest') || (n.title ?? '').startsWith('Your rest');
+
+/**
+ * Clear away the rest notifications showing (on the Lock Screen, in Notification Center): asked of
+ * the service worker and done here too, then once more a few seconds later for a reminder that was
+ * already on its way.
+ */
+export function clearRestNotifications() {
+  if (!restPushSupported()) return;
+  const clear = () =>
+    void Promise.resolve(registration ?? navigator.serviceWorker.ready)
+      .then((reg) => {
+        reg.active?.postMessage({ clearRest: true });
+        return reg.getNotifications();
+      })
+      .then((shown) => shown.forEach((n) => isRest(n) && n.close()))
+      .catch(() => undefined);
+  clear();
+  window.setTimeout(clear, 4000);
 }
 
 /** This phone's push subscription, for zoro-server to say a photo is done (when notifications are allowed). */

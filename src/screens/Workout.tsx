@@ -16,7 +16,7 @@ import { Bar, Btn, db, FitText, fmtLb, Header, IconBtn, NumberPrompt, NumField, 
 import { useNav } from '../ui/nav';
 import { useListen } from '../ui/listen';
 import { restKey } from '../ui/workouts';
-import { cancelRestPush, scheduleRestPush } from '../ui/restPush';
+import { cancelRestPush, clearRestNotifications, scheduleRestPush } from '../ui/restPush';
 import { playRestSound, primeRestSound, restSoundOn } from '../ui/restSound';
 import { SNAPPY, project, rubberBand, springEasing } from '../ui/motion';
 
@@ -487,9 +487,11 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     // the last set's time (that's only for rests from before this screen opened).
     restChecked.current = true;
     // Its notification, for when you're in another app as it ends: sent for the new end, or
-    // cancelled when the rest is skipped or over early.
+    // cancelled when the rest is skipped or over early. Moving on from a rest (Done, Skip, or the
+    // next set ticked) clears away its notifications still showing.
     if (r) scheduleRestPush(r.endsAt);
     else if (rest) cancelRestPush();
+    if (r && rest) clearRestNotifications();
     setRestState(r);
     try {
       if (r) localStorage.setItem(restStore, JSON.stringify(r));
@@ -804,6 +806,8 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
               }
               onLog={(weight, reps) => {
                 if (clock?.key === key) setClock(null);
+                // A set done: any rest notification still showing is old news.
+                clearRestNotifications();
                 void logSet({ sessionId, date: session.date, exerciseId: ex.exerciseId, setIndex: i, weight, reps, targetWeight: t.weight, targetReps: t.reps }, db);
                 if (!byKey.get(key)) {
                   lastTick.current = { key, rest };
