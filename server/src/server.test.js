@@ -61,6 +61,7 @@ describe('what the server accepts', () => {
   it('schedules a rest for a push service, and cancels', () => {
     expect(parseRequest(JSON.stringify({ action: 'schedule', device: 'abcd-1234-ef', endsAt: now + 90_000, subscription: sub }), now)).toMatchObject({ action: 'schedule', endsAt: now + 90_000 });
     expect(parseRequest({ action: 'cancel', device: 'abcd-1234-ef' }, now)).toEqual({ action: 'cancel', device: 'abcd-1234-ef' });
+    expect(parseRequest({ action: 'cancel', device: 'abcd-1234-ef', endsAt: now + 90_000.4 }, now)).toEqual({ action: 'cancel', device: 'abcd-1234-ef', endsAt: now + 90_000 });
   });
   it('refuses anything else', () => {
     const base = { action: 'schedule', device: 'abcd-1234-ef', endsAt: now + 90_000, subscription: sub };
@@ -72,14 +73,14 @@ describe('what the server accepts', () => {
     expect(parseRequest({ ...base, subscription: { ...sub, keys: { p256dh: 'x', auth: 'y' } } }, now).error).toBe('keys');
   });
   it('says the user’s words as the rest ends, as the title with nothing under it', () => {
-    const m = JSON.parse(restMessage('https://aryan-cs.github.io/zoro/'));
-    expect(m).toMatchObject({ web_push: 8030, mutable: true, notification: { title: 'Your rest is over!', navigate: 'https://aryan-cs.github.io/zoro/?open=workout', tag: 'rest-0' } });
+    const m = JSON.parse(restMessage('https://aryan-cs.github.io/zoro/', 0, 1764560000000));
+    expect(m).toMatchObject({ web_push: 8030, mutable: true, notification: { title: 'Your rest is over!', navigate: 'https://aryan-cs.github.io/zoro/?open=workout', tag: 'rest-1764560000000-0' } });
     expect(m.notification.body).toBeUndefined();
   });
   it('then reminds 30 seconds, a minute and two minutes later, each alerting on its own', () => {
     expect(REMINDERS.map((r) => r.after)).toEqual([0, 30_000, 60_000, 120_000]);
-    expect(JSON.parse(restMessage('https://x.test/', 1)).notification).toMatchObject({ title: 'Your rest ended 30 seconds ago!', tag: 'rest-1' });
-    expect(new Set(REMINDERS.map((_, i) => JSON.parse(restMessage('https://x.test/', i)).notification.tag)).size).toBe(4);
+    expect(JSON.parse(restMessage('https://x.test/', 1, 5000)).notification).toMatchObject({ title: 'Your rest ended 30 seconds ago!', tag: 'rest-5000-1' });
+    expect(new Set(REMINDERS.map((_, i) => JSON.parse(restMessage('https://x.test/', i, 5000)).notification.tag)).size).toBe(4);
     expect(dueAt({ endsAt: now, stage: 0 })).toBe(now);
     expect(dueAt({ endsAt: now, stage: 3 })).toBe(now + 120_000);
     expect(dueAt({ endsAt: now, stage: 4 })).toBeNull();

@@ -1,8 +1,11 @@
 // Zoro's service worker, push part (imported by the generated one). The rest timer's notifications
-// are Declarative Web Push messages marked mutable: iOS hands them here to show (and shows them by
-// itself if this can't), so they're ones this worker made, which it can clear away again once the
-// next set starts. Tapping one opens the app.
+// are Declarative Web Push messages marked mutable. iOS shows them itself: it hands this worker the
+// proposed notification as event.notification and shows it once the event is done, stamped with when
+// it arrived, so the app can close it once it's 30 seconds old (without that, iOS counts from when
+// the app lists it: src/ui/restPush.ts). Browsers without Declarative Web Push send the JSON, shown
+// here. Tapping one opens the app.
 self.addEventListener('push', (event) => {
+  if (event.notification) return; // iOS shows the proposed one as it is
   let msg = {};
   try {
     msg = event.data ? event.data.json() : {};
@@ -26,10 +29,3 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// The rest is over or gone (the next set started, or it was skipped): the app says so, and its
-// notifications are cleared away (the page clears them too; iOS lists them more reliably here).
-const isRest = (n) => (n.tag || '').startsWith('rest') || /^Your rest/.test(n.title || '');
-self.addEventListener('message', (event) => {
-  if (!event.data || !event.data.clearRest) return;
-  event.waitUntil(self.registration.getNotifications().then((shown) => shown.forEach((n) => isRest(n) && n.close())));
-});

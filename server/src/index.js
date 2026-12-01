@@ -11,11 +11,19 @@ export { Photo } from './photo.js';
 
 export class Rest extends DurableObject {
   async schedule(rest) {
+    // Already cancelled (its cancel overtook it on the way here): not brought back.
+    if ((await this.ctx.storage.get('cancelled')) === rest.endsAt) return;
     await this.ctx.storage.put('rest', { ...rest, stage: 0 });
     await this.ctx.storage.setAlarm(rest.endsAt);
   }
 
-  async cancel() {
+  /** Cancel the rest (only if it's still the one ending at `endsAt`, when that's given). */
+  async cancel(endsAt) {
+    if (endsAt !== undefined) {
+      await this.ctx.storage.put('cancelled', endsAt);
+      const rest = await this.ctx.storage.get('rest');
+      if (rest && rest.endsAt !== endsAt) return;
+    }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.delete('rest');
   }
@@ -36,7 +44,7 @@ export class Rest extends DurableObject {
     if (!send) return;
     const vapid = { publicKey: this.env.VAPID_PUBLIC, privateKey: this.env.VAPID_PRIVATE, subject: this.env.APP_URL };
     try {
-      const status = await sendPush(rest.subscription, restMessage(this.env.APP_URL, stage), vapid);
+      const status = await sendPush(rest.subscription, restMessage(this.env.APP_URL, stage, rest.endsAt), vapid);
       console.log('push', stage, status);
       // The phone's subscription is gone: no more reminders for it.
       if (status === 404 || status === 410) await this.cancel();
@@ -66,7 +74,7 @@ export default {
     const r = parseRequest(await request.text());
     if (r.error) return Response.json({ error: r.error }, { status: 400, headers });
     const rest = env.RESTS.get(env.RESTS.idFromName(r.device));
-    if (r.action === 'cancel') await rest.cancel();
+    if (r.action === 'cancel') await rest.cancel(r.endsAt);
     else await rest.schedule({ endsAt: r.endsAt, subscription: r.subscription });
     return Response.json({ ok: true }, { headers });
   },

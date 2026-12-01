@@ -489,9 +489,8 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
     // Its notification, for when you're in another app as it ends: sent for the new end, or
     // cancelled when the rest is skipped or over early. Moving on from a rest (Done, Skip, or the
     // next set ticked) clears away its notifications still showing.
-    if (r) scheduleRestPush(r.endsAt);
-    else if (rest) cancelRestPush();
-    if (r && rest) clearRestNotifications();
+    if (r) scheduleRestPush(r.endsAt, rest?.endsAt);
+    else if (rest) cancelRestPush(rest.endsAt);
     setRestState(r);
     try {
       if (r) localStorage.setItem(restStore, JSON.stringify(r));
@@ -806,7 +805,7 @@ export function WorkoutScreen({ sessionId, planned }: { sessionId: number; plann
               }
               onLog={(weight, reps) => {
                 if (clock?.key === key) setClock(null);
-                // A set done: any rest notification still showing is old news.
+                // A set done: notifications left from rests you've moved on from go now.
                 clearRestNotifications();
                 void logSet({ sessionId, date: session.date, exerciseId: ex.exerciseId, setIndex: i, weight, reps, targetWeight: t.weight, targetReps: t.reps }, db);
                 if (!byKey.get(key)) {

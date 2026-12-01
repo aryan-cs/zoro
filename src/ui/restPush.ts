@@ -83,7 +83,9 @@ export async function enableRestPush(): Promise<'on' | 'denied' | 'unsupported' 
 }
 
 export function disableRestPush() {
-  cancelRestPush();
+  const current = read(CURRENT_KEY);
+  if (current) cancelRestPush(Number(current));
+  else if (read(ON_KEY) === '1') void post({ action: 'cancel', device: device() });
   write(ON_KEY, null);
 }
 
@@ -91,47 +93,171 @@ const post = (body: object) =>
   // Plain text, so it's a simple request; keepalive, so it still goes if the app is closing.
   fetch(REST_PUSH_URL, { method: 'POST', body: JSON.stringify(body), keepalive: true, headers: { 'content-type': 'text/plain' } }).catch(() => undefined);
 
-/** A rest that ends at `endsAt`: notify then. */
-export function scheduleRestPush(endsAt: number) {
-  if (!restPushOn() || endsAt < Date.now() + 1500) return;
+/**
+ * Which notifications are whose: each rest's are tagged rest-<id>-<stage> by zoro-server, the id
+ * being the rest's end time (server/src/rules.js). The rest the server is notifying for now is kept
+ * here; the rests you've moved on from (Done, Skip, the next set, +30s) are listed, and only their
+ * notifications are ever cleared away, so the current rest's "Your rest is over!" stays until Done.
+ */
+const CURRENT_KEY = 'zoro.restCurrent';
+const DONE_KEY = 'zoro.restDone';
+/** Until when the clear-up keeps looking (kept, so reopening Zoro carries on with it). */
+const CLEAR_UNTIL_KEY = 'zoro.restClearUntil';
+/** A rest moved on from is remembered this long after its notifications were last seen showing. */
+const KEEP_DONE_MS = 2 * 60 * 60_000;
+
+const restId = (endsAt: number) => String(Math.round(endsAt));
+const now = () => Date.now();
+type Done = { id: string; at: number };
+function doneList(): Done[] {
+  try {
+    const list = JSON.parse(read(DONE_KEY) ?? '[]') as Done[];
+    return Array.isArray(list) ? list.filter((d) => d && typeof d.id === 'string' && now() - d.at < KEEP_DONE_MS) : [];
+  } catch {
+    return [];
+  }
+}
+const saveDone = (list: Done[]) => write(DONE_KEY, JSON.stringify(list.slice(-50)));
+
+/** A rest you've moved on from: its notifications are cleared away from now on. */
+function markDone(id: string) {
+  saveDone([...doneList().filter((d) => d.id !== id), { id, at: now() }]);
+  clearUntil = now() + CLEAR_WINDOW_MS;
+  write(CLEAR_UNTIL_KEY, String(clearUntil));
+  // Ones from before rests had ids (rest-0…rest-3) showing now go too; any arriving later can't be
+  // told apart from the next rest's, so they're left.
+  takeLegacy = true;
+  clearRestNotifications();
+}
+
+/**
+ * A rest that ends at `endsAt`: notify then. `replaces` is the rest it takes over from (ticking the
+ * next set, or +30s), whose notifications are cleared away.
+ */
+export function scheduleRestPush(endsAt: number, replaces?: number) {
+  const id = restId(endsAt);
+  write(CURRENT_KEY, id);
+  // A rest brought back (a tick undone) is current again: its notifications aren't old news.
+  saveDone(doneList().filter((d) => d.id !== id));
+  if (replaces !== undefined && restId(replaces) !== id) markDone(restId(replaces));
+  if (!restPushOn() || endsAt < now() + 1500) return;
   void (async () => {
     const sub = await subscription().catch(() => null);
-    if (sub) await post({ action: 'schedule', device: device(), endsAt, subscription: sub.toJSON() });
+    // Moved on while finding the subscription: nothing to schedule.
+    if (sub && read(CURRENT_KEY) === id) await post({ action: 'schedule', device: device(), endsAt, subscription: sub.toJSON() });
   })();
 }
 
 /**
- * The rest is over or gone (the next set started, or it was skipped): no more reminders, and the
- * ones already showing are cleared away.
+ * The rest that ends at `endsAt` is over or gone (Done, Skip, or the next set started): no more
+ * reminders for it, and its notifications showing are cleared away. Another rest the phone is
+ * notifying for (another workout's) is left alone.
  */
-export function cancelRestPush() {
-  if (read(ON_KEY) === '1') void post({ action: 'cancel', device: device() });
-  clearRestNotifications();
+export function cancelRestPush(endsAt: number) {
+  const id = restId(endsAt);
+  markDone(id);
+  const current = read(CURRENT_KEY);
+  if (current !== null && current !== id) return;
+  write(CURRENT_KEY, null);
+  if (read(ON_KEY) === '1') void post({ action: 'cancel', device: device(), endsAt: Number(id) });
 }
 
 const isRest = (n: Notification) => (n.tag ?? '').startsWith('rest') || (n.title ?? '').startsWith('Your rest');
+const idOf = (n: Notification) => /^rest-(\d+)-\d+$/.exec(n.tag ?? '')?.[1];
 
 /**
- * Clear away the rest notifications showing (on the Lock Screen, in Notification Center): asked of
- * the service worker and done here too, then once more a few seconds later for a reminder that was
- * already on its way.
+ * iOS won't close a notification in its first 30 seconds: WebKit's Notification.close() quietly does
+ * nothing until then, counting from when it arrived, or from when the app was handed the handle
+ * for one with no arrival time. So every handle to a notification that should go is held and closed
+ * again once 31 seconds old, and the clear-up keeps going every few seconds while Zoro is on screen:
+ * for a few minutes after you move on from a rest (a reminder already on its way arrives late), and
+ * while any it should clear are still showing. Done in the page only.
  */
+const CLEAR_WINDOW_MS = 3 * 60_000;
+const IOS_CLOSE_AFTER_MS = 31_000;
+let clearUntil = Number(read(CLEAR_UNTIL_KEY) ?? 0) || 0;
+let takeLegacy = false;
+/** Handles held to close again once 31 seconds old: one per notification showing (two showing
+ * alike, two held), so they don't pile up while one waits. */
+let held: { n: Notification; key: string; legacy: boolean; at: number }[] = [];
+const keyOf = (n: Notification) => `${n.tag}|${n.title}`;
+let timer: number | undefined;
+let sweeping = false;
+let sweepAgain = false;
+
+/** Clear away the notifications of rests you've moved on from (Lock Screen, Notification Center). */
 export function clearRestNotifications() {
   if (!restPushSupported()) return;
-  const clear = () =>
-    void Promise.resolve(registration ?? navigator.serviceWorker.ready)
-      .then((reg) => {
-        reg.active?.postMessage({ clearRest: true });
-        return reg.getNotifications();
-      })
-      .then((shown) => shown.forEach((n) => isRest(n) && n.close()))
-      .catch(() => undefined);
-  clear();
-  window.setTimeout(clear, 4000);
+  window.clearTimeout(timer);
+  if (sweeping) {
+    sweepAgain = true;
+    return;
+  }
+  sweeping = true;
+  void sweep()
+    .catch(() => undefined)
+    .then(() => {
+      sweeping = false;
+      if (sweepAgain) {
+        sweepAgain = false;
+        return clearRestNotifications();
+      }
+      if (document.visibilityState !== 'visible' || !(held.length || now() < clearUntil)) return;
+      // Every 5 seconds, or sooner when a held handle turns 31 seconds old.
+      const due = held.length ? Math.min(...held.map((h) => h.at)) + IOS_CLOSE_AFTER_MS - now() + 100 : 5000;
+      timer = window.setTimeout(clearRestNotifications, Math.max(100, Math.min(5000, due)));
+    });
+}
+
+async function sweep() {
+  const reg = registration ?? (await navigator.serviceWorker.ready);
+  let shown: Notification[] = [];
+  try {
+    shown = await reg.getNotifications();
+  } catch {
+    /* tried again on the next round */
+  }
+  // Read after listing them, so a rest started or brought back meanwhile counts.
+  const list = doneList();
+  const done = new Set(list.map((d) => d.id));
+  const legacy = takeLegacy;
+  takeLegacy = false;
+  const t = now();
+  const seen = new Set<string>();
+  const holding = new Map<string, number>();
+  for (const h of held) holding.set(h.key, (holding.get(h.key) ?? 0) + 1);
+  const counted = new Map<string, number>();
+  for (const n of shown) {
+    const id = idOf(n);
+    const old = !id && legacy && isRest(n);
+    if (!(id && done.has(id)) && !old) continue;
+    if (id) seen.add(id);
+    n.close();
+    const key = keyOf(n);
+    counted.set(key, (counted.get(key) ?? 0) + 1);
+    if ((counted.get(key) ?? 0) > (holding.get(key) ?? 0)) held.push({ n, key, legacy: old, at: t });
+  }
+  // A rest whose notifications are still showing is remembered on, however long you're away.
+  if (seen.size) saveDone(list.map((d) => (seen.has(d.id) ? { ...d, at: t } : d)));
+  // Handles 31 seconds old: closed again (if they're still a done rest's), then let go.
+  held = held.filter((h) => {
+    if (t - h.at < IOS_CLOSE_AFTER_MS) return true;
+    const id = idOf(h.n);
+    if (h.legacy || (id && done.has(id))) h.n.close();
+    return false;
+  });
 }
 
 /** This phone's push subscription, for zoro-server to say a photo is done (when notifications are allowed). */
 export async function pushSubscription(): Promise<PushSubscriptionJSON | undefined> {
   if (!restPushSupported() || Notification.permission !== 'granted') return undefined;
   return (await subscription().catch(() => null))?.toJSON();
+}
+
+// Whenever Zoro comes on screen: clear away what's left of rests you've moved on from.
+if (restPushSupported()) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') clearRestNotifications();
+  });
+  clearRestNotifications();
 }
