@@ -12,12 +12,13 @@ import { ACTIVITY, defaultRate, timeInBedFor, weeksToGoal, type Activity } from 
 import { useLatestWeight, useRecommendation } from '../ui/autoTargets';
 import { Sym } from '../ui/Sym';
 import type { Phase, Settings, TargetKey } from '../core/types';
-import { Btn, db, Field, fmt, Header, Menu, NumberPrompt, Row, Section, Seg, SheetPage, timeAgo, useSettings, useToast } from '../ui/kit';
+import { Btn, db, Field, fmt, Header, Menu, NumberPrompt, Row, SavedValue, Section, Seg, SheetPage, timeAgo, useSettings, useToast } from '../ui/kit';
 import { useNav } from '../ui/nav';
 import { useHealthSyncedAt } from '../ui/healthSync';
 import { backupNow, connect, DEFAULT_REPO, disconnect, resolveConflict, syncConfig, useSync } from '../ui/sync';
 import { checkKey } from '../core/gemini';
 import { setAiKey, useAiKey } from '../ui/aiKey';
+import { REST_PUSH_URL, VAPID_PUBLIC_KEY } from '../core/pushConfig';
 
 type NumKey = 'benchMax' | 'benchGoal' | 'dumbbellMax' | 'kcalTarget' | 'proteinTarget' | 'fatTarget' | 'targetRate' | 'waterTargetOz';
 
@@ -109,7 +110,7 @@ function UsdaSheet({ opened, onClose, saved }: { opened: boolean; onClose: () =>
     <SheetPage opened={opened} onClose={onClose} title="Connect to USDA" closeLabel={saved ? 'Done' : 'Cancel'}>
       {saved ? (
         <Section title="Key" footer="Search includes USDA’s generic foods.">
-          <Row title="USDA Key" right="Saved" />
+          <SavedValue label="USDA Key" value={saved} />
           <Row
             danger
             title="Remove Key"
@@ -177,7 +178,9 @@ function PhotoLoggingSheet({ opened, onClose }: { opened: boolean; onClose: () =
     <SheetPage opened={opened} onClose={onClose} title="Connect to Gemini" closeLabel={saved ? 'Done' : 'Cancel'}>
       {saved ? (
         <Section title="Key" footer="Your Gemini key is saved on this iPhone, not in your backup. Each photo goes with it to your Zoro server, which reads it even with your phone locked, then deletes the photo and key.">
-          <Row title="Gemini Key" right="Saved" />
+          <SavedValue label="Gemini Key" value={saved} />
+          <SavedValue label="Server" value={REST_PUSH_URL} secret={false} />
+          <SavedValue label="VAPID Key" value={VAPID_PUBLIC_KEY} />
           <Row
             danger
             title="Remove Key"
@@ -251,6 +254,8 @@ function GitHubSheet({ opened, onClose }: { opened: boolean; onClose: () => void
         {status.state !== 'off' ? (
           <>
             <Section title="Backup" footer={`Everything you log is saved to ${syncConfig()?.repo ?? repo} on its own.`}>
+              {syncConfig() && <SavedValue label="GitHub Token" value={syncConfig()!.token} />}
+              {syncConfig() && <SavedValue label="Repo" value={syncConfig()!.repo} secret={false} />}
               <Row
                 title="Last Backup"
                 right={

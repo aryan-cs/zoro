@@ -180,6 +180,7 @@ export function Field(props: {
   wide?: boolean;
   secret?: boolean;
 }) {
+  const [shown, setShown] = useState(false);
   return (
     <ListItem
       label
@@ -188,7 +189,7 @@ export function Field(props: {
         <div className="flex min-h-[52px] min-w-0 items-center gap-3">
           <span className="max-w-[65%] shrink-0 text-[17px] leading-[22px]">{props.label}</span>
           <input
-            type={props.secret ? 'password' : (props.type ?? 'text')}
+            type={props.secret && !shown ? 'password' : (props.type ?? 'text')}
             inputMode={props.inputMode}
             autoCapitalize="off"
             autoCorrect="off"
@@ -199,9 +200,47 @@ export function Field(props: {
             onBlur={props.onBlur}
             className={`zoro-field-input tabular h-[52px] min-w-0 flex-1 truncate bg-transparent text-right text-[17px] outline-none placeholder:text-[rgba(235,235,245,0.3)] ${dim} focus:text-white`}
           />
+          {props.secret && (
+            <button type="button" aria-label={shown ? 'Hide value' : 'Show value'} onClick={() => setShown(!shown)} className="shrink-0 p-2 text-white/60">
+              <Sym name={shown ? 'eye.slash' : 'eye'} size={17} />
+            </button>
+          )}
         </div>
       }
     />
+  );
+}
+
+/** A saved key/value: masked until the eye is tapped, with a copy button. */
+export function SavedValue(props: { label: string; value: string; secret?: boolean }) {
+  const toast = useToast();
+  const [shown, setShown] = useState(false);
+  const secret = props.secret ?? true;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(props.value);
+      toast(`${props.label} copied`);
+    } catch {
+      toast('Could not copy');
+    }
+  };
+  return (
+    <Cell>
+      <div className="flex min-h-[52px] min-w-0 items-center gap-2">
+        <span className="shrink-0 whitespace-nowrap text-[17px] leading-[22px]">{props.label}</span>
+        <span className={`min-w-0 flex-1 truncate whitespace-nowrap text-right text-[15px] ${dim}`} title={shown || !secret ? props.value : undefined}>
+          {secret && !shown ? '••••••••••••' : props.value}
+        </span>
+        {secret && (
+          <button type="button" aria-label={shown ? `Hide ${props.label}` : `Show ${props.label}`} onClick={() => setShown(!shown)} className="shrink-0 p-2 text-white/60">
+            <Sym name={shown ? 'eye.slash' : 'eye'} size={17} />
+          </button>
+        )}
+        <button type="button" aria-label={`Copy ${props.label}`} onClick={() => void copy()} className="shrink-0 p-2 text-white/60">
+          <Sym name="doc.on.doc" size={14} />
+        </button>
+      </div>
+    </Cell>
   );
 }
 
